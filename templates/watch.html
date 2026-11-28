@@ -182,6 +182,7 @@ a{color:inherit}
 .voice-card label{display:block;color:var(--soft);font-size:13px;font-weight:600;margin:14px 0 7px}
 .voice-card textarea,.voice-card select{width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line2);border-radius:10px;padding:12px;font:inherit}
 .voice-card textarea{min-height:220px;resize:vertical;-webkit-user-select:text;user-select:text}
+.voice-profile{margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--muted);font-size:12.5px;line-height:1.45;min-height:48px}.voice-profile b{color:var(--ink)}.voice-profile .tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}.voice-profile .tag{padding:2px 7px;border-radius:99px;background:var(--raise);color:var(--soft);font-size:11px}
 .voice-options{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .voice-card button{height:44px;padding:0 18px;border:0;border-radius:10px;background:var(--brand);color:white;font-weight:700;cursor:pointer}
 .voice-card button:disabled{opacity:.5}.voice-status{min-height:24px;color:var(--muted);font-size:13px;margin-top:10px}
@@ -716,11 +717,11 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
    <div class="gen-count"><span id="voice-count">0 / 5,000 characters</span><span>MP3 output</span></div>
    <div class="voice-options">
     <div><label for="voice-provider">Provider</label><select id="voice-provider"><option value="fish">Fish Audio · S2.1 Pro Free</option><option value="edge">Edge TTS · Free fallback</option></select></div>
-    <div><label for="voice-choice">Voice</label><select id="voice-choice">
+    <div><label for="voice-choice">Voice library · Fish Audio</label><select id="voice-choice">
      <option value="fil-PH-BlessicaNeural">Filipino · Blessica (Female)</option><option value="fil-PH-AngeloNeural">Filipino · Angelo (Male)</option>
      <option value="en-US-AriaNeural">English · Aria (Female)</option><option value="en-US-GuyNeural">English · Guy (Male)</option>
      <option value="en-GB-SoniaNeural">English UK · Sonia (Female)</option><option value="en-GB-RyanNeural">English UK · Ryan (Male)</option>
-    </select></div>
+    </select><div id="voice-profile" class="voice-profile" aria-live="polite">Choose a voice to see its profile.</div></div>
     <div><label for="voice-rate">Speaking speed</label><select id="voice-rate">
      <option value="-20%">Slow</option><option value="-10%">A little slow</option><option value="0%" selected>Normal</option><option value="+10%">A little fast</option><option value="+20%">Fast</option>
     </select></div>
@@ -1472,14 +1473,16 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
 <script>
 (function(){
  const input=document.getElementById('voice-text');if(!input)return;
- const count=document.getElementById('voice-count'),provider=document.getElementById('voice-provider'),choice=document.getElementById('voice-choice'),status=document.getElementById('voice-status'),go=document.getElementById('voice-generate'),audio=document.getElementById('voice-audio'),download=document.getElementById('voice-download'),logbox=document.getElementById('voice-log');
+ const count=document.getElementById('voice-count'),profile=document.getElementById('voice-profile'),provider=document.getElementById('voice-provider'),choice=document.getElementById('voice-choice'),status=document.getElementById('voice-status'),go=document.getElementById('voice-generate'),audio=document.getElementById('voice-audio'),download=document.getElementById('voice-download'),logbox=document.getElementById('voice-log');
  let audioUrl=null;
  input.addEventListener('input',()=>count.textContent=input.value.length.toLocaleString()+' / 5,000 characters');
- const edgeOptions=Array.from(choice.options).map(o=>({value:o.value,text:o.text}));
- async function loadVoices(){try{const r=await fetch('/watch/voiceover/voices',{credentials:'same-origin'});const d=await r.json();if(d.enabled&&d.voices&&d.voices.length){choice.innerHTML=d.voices.map(v=>'<option value="'+esc(v.id)+'">'+esc(v.name)+(v.author?' · '+esc(v.author):'')+'</option>').join('');provider.value='fish';}else{provider.value='edge';status.textContent=d.message||'Fish Audio key not configured; using Edge TTS fallback.';}}catch(e){provider.value='edge';status.textContent='Could not load Fish Audio voices; Edge TTS fallback is available.';}}
+ const edgeOptions=Array.from(choice.options).map(o=>({value:o.value,text:o.text}));let fishVoices=[];
+ async function loadVoices(){try{const r=await fetch('/watch/voiceover/voices',{credentials:'same-origin'});const d=await r.json();if(d.enabled&&d.voices&&d.voices.length){fishVoices=d.voices;choice.innerHTML=fishVoices.map(v=>'<option value="'+esc(v.id)+'">'+esc(v.name)+(v.author?' · '+esc(v.author):'')+'</option>').join('');provider.value='fish';showProfile();}else{provider.value='edge';status.textContent=d.message||'Fish Audio key not configured; using Edge TTS fallback.';}}catch(e){provider.value='edge';status.textContent='Could not load Fish Audio voices; Edge TTS fallback is available.';}}
+ function showProfile(){const v=fishVoices.find(x=>x.id===choice.value);if(!v){profile.textContent='Edge TTS voice selected.';return;}const desc=v.description||'No creator description supplied for this voice.';const tags=(v.tags||[]).map(x=>'<span class="tag">'+esc(x)+'</span>').join('');profile.innerHTML='<b>'+esc(v.name)+'</b>'+(v.author?' · '+esc(v.author):'')+'<div>'+esc(desc)+'</div>'+(tags?'<div class="tags">'+tags+'</div>':'');}
  function esc(v){return String(v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
  async function refresh(){try{const r=await fetch('/watch/voiceover/logs',{credentials:'same-origin'});if(!r.ok)return;const d=await r.json();logbox.innerHTML=d.logs.length?d.logs.map(x=>'<p>'+esc(new Date(x.time).toLocaleTimeString())+' <b class="'+esc(x.status)+'">['+esc(x.status)+']</b> '+esc(x.user)+' · '+esc(x.message)+(x.elapsed_ms?' · '+x.elapsed_ms+'ms':'')+'</p>').join(''):'<p>No events yet.</p>';}catch(e){}}
- provider.addEventListener('change',()=>{if(provider.value==='edge'){choice.innerHTML=edgeOptions.map(o=>'<option value="'+esc(o.value)+'">'+esc(o.text)+'</option>').join('');}else{loadVoices();}});
+ choice.addEventListener('change',showProfile);
+ provider.addEventListener('change',()=>{if(provider.value==='edge'){choice.innerHTML=edgeOptions.map(o=>'<option value="'+esc(o.value)+'">'+esc(o.text)+'</option>').join('');showProfile();}else{loadVoices();}});
  go.addEventListener('click',async()=>{
   const script=input.value.trim();if(!script){status.textContent='Please enter your script.';return;}
   if(!document.getElementById('voice-consent').checked){status.textContent='Please confirm you have permission to use the submitted content.';return;}
