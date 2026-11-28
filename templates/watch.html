@@ -689,6 +689,43 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
 </div>
 
 
+<section class="clip-view" id="clip-view" role="tabpanel" aria-labelledby="tab-clip">
+  <div class="clip-in" style="max-width:1320px;margin:0 auto;padding:26px 22px 64px">
+    <div style="max-width:760px;margin:0 auto">
+      <div style="margin-bottom:20px">
+        <p class="count">VIDEO TOOL</p>
+        <h1 style="margin:0 0 6px;font-size:clamp(24px,3vw,32px)">Auto Clip Studio</h1>
+        <p style="margin:0;color:var(--muted)">Upload a video and create up to 3 short highlight clips. Free beta · No watermark.</p>
+      </div>
+      <form id="autoclip-form" class="gen-ctl" enctype="multipart/form-data" style="position:static">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="gl" for="autoclip-video">Choose source video</label>
+        <input id="autoclip-video" type="file" name="video" accept=".mp4,.mov,.m4v,.mkv,.webm,video/*" required style="display:block;width:100%;padding:12px;border:1px solid var(--line2);border-radius:12px;background:var(--bg);margin-bottom:18px">
+        <fieldset class="ratio">
+          <legend class="gl">Output format</legend>
+          <div class="ratio-row">
+            <label><input type="radio" name="orientation" value="portrait" checked><span class="rc"><i class="rshape tall"></i><span><b>Portrait 9:16</b><small>Reels · TikTok · Shorts</small></span></span></label>
+            <label><input type="radio" name="orientation" value="landscape"><span class="rc"><i class="rshape wide"></i><span><b>Landscape 16:9</b><small>YouTube · widescreen</small></span></span></label>
+          </div>
+        </fieldset>
+        <label class="gl" for="autoclip-seconds">Clip duration</label>
+        <select id="autoclip-seconds" name="clip_seconds" style="width:100%;height:44px;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--bg);color:var(--ink);margin-bottom:18px">
+          <option value="15">15 seconds</option><option value="30" selected>30 seconds</option><option value="45">45 seconds</option><option value="60">60 seconds</option>
+        </select>
+        <button class="btn go gen-go" id="autoclip-submit" type="submit">Find 3 best highlights · 60 FPS · No watermark</button>
+        <p id="autoclip-status" class="gen-msg" role="status" aria-live="polite"></p>
+        <div id="autoclip-progress" style="display:none;margin-top:18px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--bg)">
+          <div style="display:flex;justify-content:space-between;gap:12px"><b id="autoclip-progress-label">Preparing…</b><b id="autoclip-progress-percent">0%</b></div>
+          <div id="autoclip-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="height:8px;margin:12px 0;border-radius:99px;background:var(--raise);overflow:hidden"><div id="autoclip-progress-fill" style="height:100%;width:0;background:var(--brand2);transition:width .25s"></div></div>
+          <p id="autoclip-progress-note" style="margin:0;color:var(--muted);font-size:13px"></p><span id="autoclip-spinner" class="spin" style="display:inline-block;margin-top:12px"></span>
+        </div>
+        <div id="autoclip-results" style="display:grid;gap:10px;margin-top:16px"></div>
+      </form>
+      <p style="color:var(--faint);font-size:13px;margin-top:14px">Free beta limits: maximum 10-minute source video, up to 1 GB storage per account.</p>
+    </div>
+  </div>
+</section>
+
 {% if ig.show %}
 <section class="gen" id="gen" role="tabpanel" aria-labelledby="tab-create">
   <div class="gen-in">
@@ -1311,7 +1348,7 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
  const spinner=document.getElementById('autoclip-spinner');
  function setProgress(percent,label,note,finished){
   const value=Math.max(0,Math.min(100,percent));
-  progress.classList.add('active');progressFill.style.width=value+'%';
+  progress.style.display='block';progress.classList.add('active');progressFill.style.width=value+'%';
   progressLabel.textContent=label;progressPercent.textContent=Math.round(value)+'%';
   progressTrack.setAttribute('aria-valuenow',String(Math.round(value)));
   progressNote.textContent=note||'';
