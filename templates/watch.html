@@ -173,24 +173,6 @@ a{color:inherit}
 .v-create .gen{display:block}
 
 
-.voice-view{display:none;max-width:1320px;margin:0 auto;padding:28px 22px 64px}
-.v-voice #lessons-view,.v-voice .clip-view{display:none!important}
-.v-voice .voice-view{display:block}
-.voice-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(300px,.85fr);gap:20px}
-.voice-card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px;min-width:0}
-.voice-card h1{font-size:24px;margin:0 0 5px}.voice-card p{color:var(--muted);margin:0 0 18px}
-.voice-card label{display:block;color:var(--soft);font-size:13px;font-weight:600;margin:14px 0 7px}
-.voice-card textarea,.voice-card select{width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line2);border-radius:10px;padding:12px;font:inherit}
-.voice-card textarea{min-height:220px;resize:vertical;-webkit-user-select:text;user-select:text}
-.voice-profile{margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--muted);font-size:12.5px;line-height:1.45;min-height:48px}.voice-profile b{color:var(--ink)}.voice-profile .tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}.voice-profile .tag{padding:2px 7px;border-radius:99px;background:var(--raise);color:var(--soft);font-size:11px}
-.voice-options{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.voice-card button{height:44px;padding:0 18px;border:0;border-radius:10px;background:var(--brand);color:white;font-weight:700;cursor:pointer}
-.voice-card button:disabled{opacity:.5}.voice-status{min-height:24px;color:var(--muted);font-size:13px;margin-top:10px}
-.voice-audio{width:100%;margin-top:18px}.voice-log{background:#080b11;border:1px solid #263247;border-radius:10px;padding:12px;max-height:380px;overflow:auto;font:12px/1.55 ui-monospace,monospace;color:#b8c6d9}
-.voice-log p{margin:0 0 7px;color:#b8c6d9;overflow-wrap:anywhere}.voice-log .SUCCESS{color:#66d99b}.voice-log .ERROR{color:#ff8585}.voice-log .RUNNING{color:#f2c66d}
-@media(max-width:850px){.voice-grid{grid-template-columns:1fr}.voice-view{padding:18px 14px 54px}}
-@media(max-width:480px){.voice-options{grid-template-columns:1fr}}
-
 .clip-view{display:none}.v-clip #lessons-view{display:none}.v-clip .clip-view{display:block}
 /* ---------- image generator ---------- */
 .gen [hidden]{display:none!important}
@@ -648,7 +630,7 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.8"/><path d="M21 15l-5-5L5 21"/></svg>Create images</button>{% endif %}
   {% if ae.show %}<button class="vt" type="button" role="tab" id="tab-auto" aria-selected="false" aria-controls="ae">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h11a3 3 0 0 1 3 3v7H7a3 3 0 0 1-3-3V7z"/><path d="M18 11l3-2v8l-3-2"/><path d="M8 3.5l.7 1.6 1.6.7-1.6.7L8 8.1l-.7-1.6-1.6-.7 1.6-.7z" fill="currentColor"/></svg>Auto edit</button>{% endif %}
-  <button class="vt" type="button" role="tab" id="tab-voice" aria-selected="false" aria-controls="voice-view">🎙 Voice Over</button>
+  <a class="vt" href="/voiceover" style="text-decoration:none">🎙 Voice Over Studio</a>
   <button class="vt" type="button" role="tab" id="tab-clip" aria-selected="false" aria-controls="clip-view">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/><path d="M20 8l-4 2m4 6l-4-2" /></svg>Auto Clip</button>
   {% if chat_ready() %}<button class="vt" type="button" role="tab" id="tab-chat" aria-selected="false" aria-controls="chat-view">
@@ -729,33 +711,7 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
    <label><input type="checkbox" id="voice-consent" style="width:auto;margin-right:7px"> I have permission to use the submitted content and voice material.</label>
    <button id="voice-generate" type="button">Generate Voice Over</button>
    <div class="voice-status" id="voice-status" role="status" aria-live="polite">Ready · No API key required</div>
-   <audio class="voice-audio" id="voice-audio" controls hidden></audio>
-   <a class="btn" id="voice-download" hidden download="syndicate-voiceover.mp3" style="margin-top:12px">Download MP3</a>
-  </div>
-  <div class="voice-card">
-   <h1>LIVE LOGCAT</h1><p>Generation events, timestamps, processing time and service errors. Logs are temporary and held in memory.</p>
-   <div class="voice-log" id="voice-log" aria-live="polite"><p>Waiting for voice-over activity...</p></div>
-  </div>
- </div>
-</section>
-<section class="clip-view" id="clip-view" role="tabpanel" aria-labelledby="tab-clip">
-  <div style="max-width:1100px;margin:0 auto;padding:24px 22px 64px">
-<section class="ac-wrap" id="autoclip-panel" aria-labelledby="autoclip-title">
-      <h2 id="autoclip-title">Auto Clip <span style="font-size:12px;font-weight:600;color:#38bdf8">FREE BETA</span></h2>
-      <form id="autoclip-form">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <label class="ac-field"><b>Source video</b><input type="file" name="video" accept="video/mp4,video/quicktime,video/x-m4v,video/x-matroska,video/webm" required><span class="ac-muted">MP4 / MOV / M4V / MKV / WEBM · max 1 GB · max 10 minutes</span></label>
-        <b>Video orientation</b>
-        <div class="ac-grid">
-          <label class="ac-choice"><input type="radio" name="orientation" value="portrait" checked><span><b>Portrait 9:16</b><br><small class="ac-muted">1080 × 1920 · Reels / TikTok / Shorts</small></span></label>
-          <label class="ac-choice"><input type="radio" name="orientation" value="landscape"><span><b>Landscape 16:9</b><br><small class="ac-muted">1920 × 1080 · YouTube / Facebook</small></span></label>
-        </div>
-        <label class="ac-field"><b>Highlight clip length</b><select name="clip_seconds"><option value="15">15 seconds</option><option value="30" selected>30 seconds</option><option value="45">45 seconds</option><option value="60">60 seconds</option></select></label>
-        <button class="ac-submit" id="autoclip-submit" type="submit">Find 3 best highlights · 60 FPS · No watermark</button>
-        <p class="ac-status ac-muted" id="autoclip-status" role="status" aria-live="polite"></p>
-        <div class="ac-progress" id="autoclip-progress" aria-live="polite">
-          <div class="ac-progress-head"><span><span class="ac-progress-spinner" id="autoclip-spinner"></span><span id="autoclip-progress-label">Preparing video…</span></span><span id="autoclip-progress-percent">0%</span></div>
-          <div class="ac-progress-track" role="progressbar" aria-label="Video processing progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="autoclip-progress-track"><div class="ac-progress-fill" id="autoclip-progress-fill"></div></div>
+   <audio class="voice-auluemax="100" aria-valuenow="0" id="autoclip-progress-track"><div class="ac-progress-fill" id="autoclip-progress-fill"></div></div>
           <div class="ac-progress-note" id="autoclip-progress-note">Please keep this page open while your clips are being created.</div>
         </div>
       </form>
