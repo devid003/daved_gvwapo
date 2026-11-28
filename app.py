@@ -1725,7 +1725,7 @@ class AdminPath:
 
 class SecurityHeaders:
     """Browser security headers on every response: no framing, no sniffing, strict CSP."""
-    CSP = ("default-src 'self'; img-src 'self' data: https://cdn.discordapp.com; media-src 'self' blob:; "
+    CSP = ("default-src 'self'; img-src 'self' data: https: blob:; media-src 'self' blob:; "
            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
            "script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src https://drive.google.com; frame-ancestors 'none'; "
            "base-uri 'none'; form-action 'self'; object-src 'none'")
