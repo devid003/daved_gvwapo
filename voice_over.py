@@ -4,6 +4,10 @@ import logging
 import os
 import tempfile
 import time
+import json
+import urllib.request
+import urllib.error
+import asyncio
 from collections import deque
 import edge_tts
 from starlette.background import BackgroundTask
@@ -20,6 +24,45 @@ VOICES = {
     "en-GB-SoniaNeural": "English UK · Sonia (Female)",
     "en-GB-RyanNeural": "English UK · Ryan (Male)",
 }
+FISH_API = "https://api.fish.audio"
+
+def _fish_key():
+    return os.getenv("FISH_API_KEY", "").strip()
+
+def _fish_request(url, method="GET", payload=None, timeout=45):
+    headers = {"Authorization": "Bearer " + _fish_key()}
+    body = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        body = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=body, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        return response.read(), response.headers.get("Content-Type", "")
+
+async def fish_voices(request):
+    if not _fish_key():
+        return JSONResponse({"ok": True, "enabled": False, "voices": []})
+    try:
+        raw, _ = await asyncio.to_thread(_fish_request, FISH_API + "/model?page_size=100&page_number=1&sort_by=task_count")
+        data = json.loads(raw.decode("utf-8"))
+        voices = []
+        for item in data.get("items", []):
+            if item.get("type") != "svc" or item.get("dmca_taken_down") or item.get("visibility") not in (None, "public"):
+                continue
+            model_id = str(item.get("_id", ""))
+            title = str(item.get("title") or "Unnamed voice").strip()
+            if model_id:
+                author = (item.get("author") or {}).get("nickname", "")
+                voices.append({"id": model_id, "name": title[:100], "author": str(author)[:60]})
+        return JSONResponse({"ok": True, "enabled": True, "voices": voices})
+    except urllib.error.HTTPError as exc:
+        detail = exc.read(500).decode("utf-8", "replace")
+        _log("system", "ERROR", f"Fish Audio voice list HTTP {exc.code}: {detail}")
+        return JSONResponse({"ok": False, "enabled": True, "voices": [], "message": f"Fish Audio voice list failed (HTTP {exc.code})."}, status_code=502)
+    except Exception as exc:
+        _log("system", "ERROR", f"Fish Audio voice list: {type(exc).__name__}: {exc}")
+        return JSONResponse({"ok": False, "enabled": True, "voices": [], "message": "Could not load Fish Audio voices."}, status_code=502)
+
 def _log(user, status, message, elapsed=None):
     _RECENT.appendleft({"time": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "user": str(user)[:40], "status": status, "message": str(message)[:220], "elapsed_ms": elapsed})
@@ -31,12 +74,17 @@ async def generate(request):
         return JSONResponse({"ok": False, "message": "Invalid request body."}, status_code=400)
     text = str(data.get("text", "")).strip()
     voice = str(data.get("voice", "fil-PH-BlessicaNeural"))
+    provider = str(data.get("provider", "edge"))
     rate = str(data.get("rate", "0%"))
     if not text:
         return JSONResponse({"ok": False, "message": "Enter text to generate."}, status_code=400)
     if len(text) > 5000:
         return JSONResponse({"ok": False, "message": "Maximum 5,000 characters per generation."}, status_code=400)
-    if voice not in VOICES:
+    if provider not in {"edge", "fish"}:
+        return JSONResponse({"ok": False, "message": "Choose a supported provider."}, status_code=400)
+    if provider == "fish" and (not _fish_key() or not voice or len(voice) > 100):
+        return JSONResponse({"ok": False, "message": "Fish Audio is not configured or the selected voice is invalid."}, status_code=400)
+    if provider == "edge" and voice not in VOICES:
         return JSONResponse({"ok": False, "message": "Choose a supported voice."}, status_code=400)
     if rate not in {"-20%", "-10%", "0%", "+10%", "+20%"}:
         rate = "0%"
@@ -45,11 +93,23 @@ async def generate(request):
         return JSONResponse({"ok": False, "message": "Please wait a moment before generating again."}, status_code=429)
     _LAST[str(user)] = now
     started, tmp = time.monotonic(), None
-    _log(user, "RUNNING", f"Generating {len(text)} characters · {VOICES[voice]}")
+    voice_label = ("Fish Audio · " + voice) if provider == "fish" else VOICES[voice]
+    _log(user, "RUNNING", f"Generating {len(text)} characters · {voice_label}")
     try:
         fd, tmp = tempfile.mkstemp(prefix="voiceover_", suffix=".mp3")
         os.close(fd)
-        await edge_tts.Communicate(text, voice, rate=rate).save(tmp)
+        if provider == "fish":
+            speed = {"-20%": 0.8, "-10%": 0.9, "0%": 1.0, "+10%": 1.1, "+20%": 1.2}[rate]
+            raw, _ctype = await asyncio.to_thread(_fish_request, FISH_API + "/v1/tts", "POST", {
+                "text": text, "reference_id": voice, "format": "mp3",
+                "prosody": {"speed": speed, "volume": 0, "normalize_loudness": True},
+                "chunk_length": 300
+            }, 90)
+            with open(tmp, "wb") as audio_file:
+                audio_file.write(raw)
+        else:
+            edge_rate = "+0%" if rate == "0%" else rate
+            await edge_tts.Communicate(text, voice, rate=edge_rate).save(tmp)
         elapsed, size = round((time.monotonic() - started) * 1000), os.path.getsize(tmp)
         if not size:
             raise RuntimeError("TTS service returned an empty audio file.")
@@ -62,6 +122,6 @@ async def generate(request):
         if tmp:
             try: os.unlink(tmp)
             except OSError: pass
-        return JSONResponse({"ok": False, "message": "Free TTS service is unavailable right now. Try again shortly."}, status_code=502)
+        return JSONResponse({"ok": False, "message": ("Fish Audio" if provider == "fish" else "Free TTS") + " generation failed: " + type(exc).__name__ + ": " + str(exc)[:180]}, status_code=502)
 async def logs(request):
     return JSONResponse({"ok": True, "logs": list(_RECENT)[:60]})
