@@ -86,7 +86,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
                      "/security/panel", "/security/panel/remove", "/security/decide",
                      "/members", "/member", "/member/warn", "/member/unwarn",
                      "/member/export", "/name-history", "/daily", "/daily/save",
-                     "/daily/send", "/api/overview/live", "/api/security/live",
+                     "/daily/send", "/api/overview/live", "/api/security/live", "/logcat", "/api/logcat",
                      "/api/uploads/live", "/uploads/channels", "/uploads/settings",
                      "/uploads/send", "/health", "/manifest-admin.webmanifest",
                      "/site", "/site/contact", "/site/save", "/viewers",
@@ -1215,6 +1215,79 @@ async def _reason_page(request, status: str):
         "when": "Banned" if ban else "Denied",
         "empty": ("Nobody banned yet. When you press Ban on the Security page, they show up here." if ban else
                   "Nobody denied yet. When you press Deny on the Security page, they show up here.")})
+
+
+
+async def global_logcat_page(request):
+    """Shared, persistent activity feed for admins."""
+    if not authed(request):
+        return redirect("/login")
+    return _global_logcat_html("/api/logcat", "ADMIN GLOBAL LOGCAT")
+
+
+async def member_global_logcat_page(request):
+    """Shared, persistent activity feed for authenticated members."""
+    if not member_authed(request):
+        return redirect("/members/login")
+    return _global_logcat_html("/api/logcat", "GLOBAL LIVE LOGCAT")
+
+
+def _global_logcat_html(api_url: str, heading: str):
+    page = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Global Live Logcat</title><style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0b0e14;color:#eef1f6;font:15px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1100px;margin:36px auto;padding:0 18px}.top{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+h1{font-size:26px;margin:0}.sub{color:#929db0;margin:5px 0 22px}.live{color:#4ade80;font-size:12px;font-weight:700}
+a{color:#aab4ff}.feed{display:grid;gap:10px}.item{background:#141b29;border:1px solid #293449;border-radius:12px;padding:14px 16px}
+.meta{display:flex;gap:10px;flex-wrap:wrap;color:#9aa6bb;font-size:12px}.user{font-weight:700;color:#fff}.kind{color:#aab4ff;font-weight:700}
+.detail{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:7px}.empty{padding:30px;text-align:center;color:#9aa6bb;border:1px dashed #354158;border-radius:12px}
+</style></head><body><main><div class="top"><h1>""" + html_escape(heading) + """</h1><span class="live">● LIVE</span><span style="margin-left:auto"><a href="/watch">Back to dashboard</a></span></div>
+<p class="sub">Shared member generation activity · Saved in the server database · Updates automatically</p>
+<div id="feed" class="feed"><div class="empty">Loading activity…</div></div></main>
+<script>
+const feed=document.getElementById('feed'), api=""" + json.dumps(api_url) + """;
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+async function refresh(){try{const r=await fetch(api,{cache:'no-store',credentials:'same-origin'});if(!r.ok)throw Error('Session expired');const d=await r.json();
+if(!d.items.length){feed.innerHTML='<div class="empty">No member activity recorded yet.</div>';return;}
+feed.innerHTML=d.items.map(x=>'<article class="item"><div class="meta"><span class="user">'+esc(x.username)+'</span><span class="kind">'+esc(x.kind)+'</span><span>'+esc(x.when)+'</span><span>'+esc(x.status)+'</span></div><div class="detail">'+esc(x.detail||'')+'</div></article>').join('');
+}catch(e){feed.innerHTML='<div class="empty">'+esc(e.message||'Unable to load activity')+'</div>';}}
+refresh();setInterval(refresh,4000);
+</script></body></html>"""
+    return HTMLResponse(page, headers={"Cache-Control": "no-store"})
+
+
+async def global_logcat_api(request):
+    """Return persistent shared member-generation events; owner activity is always hidden."""
+    if request.session.get("auth") is not True and not member_authed(request):
+        return JSONResponse({"error": "login"}, status_code=401)
+    excluded = set(int(x) for x in getattr(discord_bot, "OWNER_IDS", set()) if str(x).isdigit())
+    items = []
+    usage = await run(db.recent_logs, None, None, 250)
+    for row in usage:
+        if int(row.user_id or 0) in excluded:
+            continue
+        detail = (row.prompt or "").strip() or (row.error or "").strip()
+        items.append({"id": "u" + str(row.id), "ts": row.ts, "username": row.username or "Member",
+                      "kind": row.command or "Generation", "status": row.status or "ok",
+                      "detail": detail[:700]})
+    prompts = await run(db.prompt_logs, 250)
+    for row in prompts:
+        if int(row.user_id or 0) in excluded:
+            continue
+        items.append({"id": "p" + str(row.id), "ts": row.created_at,
+                      "username": row.username or "Member",
+                      "kind": row.niche_label or row.niche or "Prompt generated",
+                      "status": "generated", "detail": (row.prompt_text or "")[:700]})
+    items.sort(key=lambda x: x["ts"] or dt.datetime.min, reverse=True)
+    result = []
+    for x in items[:250]:
+        ts = x["ts"]
+        result.append({"id": x["id"], "username": x["username"], "kind": x["kind"],
+                       "status": x["status"],
+                       "when": ts.replace(tzinfo=dt.timezone.utc).astimezone(TZ).strftime("%Y-%m-%d %I:%M:%S %p") if ts else "",
+                       "detail": x["detail"]})
+    return JSONResponse({"items": result}, headers={"Cache-Control": "no-store"})
 
 
 async def prompt_log_page(request):
@@ -4390,6 +4463,7 @@ app = Starlette(
         Route("/members/login", member_login_submit_1dev, methods=["POST"]),
         Route("/members/logout", member_logout, methods=["POST"]),
         Route("/watch", watch_page_1dev),
+        Route("/watch/logcat", member_global_logcat_page),
         Route("/voiceover", voiceover_page_1dev),
         Route("/watch/voiceover/generate", watch_voiceover_generate_1dev, methods=["POST"]),
         Route("/watch/voiceover/logs", watch_voiceover_logs_1dev),
@@ -4417,6 +4491,8 @@ app = Starlette(
         Route("/banned", banned_page),
         Route("/joins", joins_page),
         Route("/prompt-log", prompt_log_page),
+        Route("/logcat", global_logcat_page),
+        Route("/api/logcat", global_logcat_api),
         Route("/reports/channel", report_channel_save, methods=["POST"]),
         Route("/api/viewers/live", viewers_live),
         Route("/videos", videos_page),
