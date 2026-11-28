@@ -41,10 +41,15 @@ a{color:var(--accent)}
 
 /* ---------- shell ---------- */
 .shell{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}
-.side{background:var(--side);color:var(--side-ink);display:flex;flex-direction:column;padding:20px 14px;position:sticky;top:0;height:100vh}
+.side{background:var(--side);color:var(--side-ink);display:flex;flex-direction:column;padding:20px 14px;position:sticky;top:0;height:100vh;overflow:hidden}
 .brand{display:flex;align-items:center;gap:10px;color:var(--side-hi);text-decoration:none;font-weight:700;font-size:16px;padding:4px 8px 22px}
 .brand svg{flex:none}
-.nav{display:flex;flex-direction:column;gap:2px}
+.nav{display:flex;flex:1 1 auto;flex-direction:column;gap:2px;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 4px 8px 0;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;scroll-behavior:smooth;scroll-padding-block:10px;scrollbar-width:thin;scrollbar-color:rgba(201,208,220,.32) transparent}
+.nav::-webkit-scrollbar{width:6px}
+.nav::-webkit-scrollbar-track{background:transparent}
+.nav::-webkit-scrollbar-thumb{background:rgba(201,208,220,.28);border-radius:999px}
+.nav::-webkit-scrollbar-thumb:hover{background:rgba(201,208,220,.5)}
+.nav a{flex:0 0 auto}
 .nav a{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--radius-sm);color:var(--side-ink);text-decoration:none;font-weight:500}
 .nav a svg{opacity:.7}
 .nav a:hover{background:rgba(255,255,255,.06);color:var(--side-hi)}
