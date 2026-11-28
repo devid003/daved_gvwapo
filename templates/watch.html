@@ -590,7 +590,7 @@ body.lmodal-open{overflow:hidden}
 <header class="bar"><div class="bar-in">
   <a class="brand" href="/"><span class="mark">{{ public_name[:1]|upper }}</span><b>{{ public_name }} <span class="sub">tutorials</span></b></a>
   <span class="grow"></span>
-  <div class="me"><span class="av">{{ username[:1]|upper }}</span><span class="nm">{{ username }}</span><span class="live-meta"><span title="Your browser timezone">TZ <b id="member-timezone">Detecting…</b></span><span title="Connection round-trip time">PING <b id="member-ping">— ms</b></span></span></div>
+  <div class="me"><span class="av">{{ username[:1]|upper }}</span><span class="nm">{{ username }}</span><span class="live-meta"><span title="Local timezone">TIME <b id="member-clock">--:--:--</b></span><span title="Timezone">TZ <b id="member-timezone">Asia/Manila</b></span><span title="Same Discord bot gateway latency shown in the admin panel">BOT PING <b>{{ nav_bot_ping if nav_bot_ping is not none else 'Offline' }}{% if nav_bot_ping is not none %} ms{% endif %}</b></span></span></div>
   <form method="post" action="/members/logout" style="margin:0"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="tbtn out">Log out</button></form>
 </div></header>
 {% set ig = imagine_member(username) if imagine_member is defined else {} %}
@@ -1380,35 +1380,19 @@ body.lmodal-open{overflow:hidden}
 
 <script>
 (() => {
-  const tz = document.getElementById('member-timezone');
-  const ping = document.getElementById('member-ping');
-  if (tz) {
-    try {
-      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Local';
-      tz.textContent = zone.split('/').pop().replaceAll('_', ' ');
-      tz.title = zone;
-    } catch (_) { tz.textContent = 'Local'; }
-  }
-  if (ping) {
-    const measure = async () => {
-      const start = performance.now();
-      try {
-        const response = await fetch('/watch', {
-          method: 'HEAD',
-          cache: 'no-store',
-          credentials: 'same-origin'
-        });
-        if (!response.ok) throw new Error('Ping failed');
-        ping.textContent = Math.max(1, Math.round(performance.now() - start)) + ' ms';
-        ping.title = 'Measured browser-to-server round-trip time';
-      } catch (_) {
-        ping.textContent = '— ms';
-        ping.title = 'Ping unavailable';
-      }
-    };
-    measure();
-    window.setInterval(measure, 30000);
-  }
+  const clock = document.getElementById('member-clock');
+  const zoneLabel = document.getElementById('member-timezone');
+  const zone = 'Asia/Manila';
+  if (zoneLabel) zoneLabel.textContent = 'PHT';
+  const updateClock = () => {
+    if (!clock) return;
+    clock.textContent = new Intl.DateTimeFormat('en-PH', {
+      timeZone: zone, hour: '2-digit', minute: '2-digit', second: '2-digit',
+      hour12: true
+    }).format(new Date());
+  };
+  updateClock();
+  window.setInterval(updateClock, 1000);
 })();
 </script>
 
