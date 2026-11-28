@@ -45,29 +45,6 @@
 </section>
 
 <section class="panel">
-  <div class="panel-head"><div><h2>Prompt panel</h2><p>Post niche buttons in a channel you pick. Members tap a niche and get a random prompt that only they can see. Adding, renaming or hiding a niche updates the buttons by itself.</p></div>
-    {% if pcur %}<form method="post" action="/prompts/panel/remove" class="inline" onsubmit="return confirm('Remove the prompt panel from Discord?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm bad">Remove panel</button></form>{% endif %}
-  </div>
-  <div class="panel-body">
-    {% for c in pp.current %}<p class="small" style="margin:0 0 12px"><span class="badge live">Live</span> Now in <b>#{{ c.channel }}</b>{% if pp.current|length > 1 %} ({{ c.server }}){% endif %}</p>{% endfor %}
-    {% if pp.servers %}
-    <form method="post" action="/prompts/panel" class="row" style="align-items:flex-end;gap:10px 16px">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label class="field" style="min-width:240px;margin:0">Channel
-        <select name="channel" required>
-          <option value="">Pick a channel</option>
-          {% for s in pp.servers %}{% for cat, chans in s.groups %}
-          <optgroup label="{{ s.name ~ ' / ' if pp.servers|length > 1 }}{{ cat }}">
-            {% for cid, name in chans %}<option value="{{ cid }}"{{ ' selected' if pcur and pcur.id == cid }}># {{ name }}</option>{% endfor %}
-          </optgroup>{% endfor %}{% endfor %}
-        </select></label>
-      <button class="btn primary">{{ 'Move or update panel' if pcur else 'Post panel' }}</button>
-    </form>
-    {% else %}<p class="muted small" style="margin:0">The bot is offline or can't post in any channel right now.</p>{% endif %}
-  </div>
-</section>
-
-<section class="panel">
   <div class="ntabs">
     {% for n in niches %}
     <a class="ntab {{ 'on' if n.key == sel }}" href="/prompts?n={{ n.key }}">{{ n.emoji }} {{ n.label }} <span class="c">{{ n.active }}/{{ n.total }} &middot; {{ n.uses }} sent{% if not n.active_niche %} &middot; hidden{% endif %}</span></a>
