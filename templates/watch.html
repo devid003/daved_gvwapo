@@ -584,6 +584,27 @@ body.v-create #lessons-view,body.v-auto #lessons-view,body.v-chat #lessons-view,
 body.lmodal-open{overflow:hidden}
 @media(max-width:600px){ #lessons-view.page{padding:16px 14px 44px !important}#lessons-view .rail{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:13px}.lsearch{width:100%;min-width:100%}.lmodal{padding:8px}.lmodal-box{max-height:96vh;border-radius:14px;padding:12px}}
 </style>
+<style>
+/* Premium, lightweight click and navigation motion */
+:root{--motion-ease:cubic-bezier(.22,.8,.25,1)}
+button,a,.step,.tool,.fb,.course,.frame,.stagebox,.gen-ctl,.canvas{
+ transition:transform .24s var(--motion-ease),border-color .16s ease,background-color .16s ease,box-shadow .24s var(--motion-ease),color .16s ease,opacity .24s ease;
+}
+button:not(:disabled),a{-webkit-tap-highlight-color:transparent}
+button:not(:disabled):active,a:active{transform:scale(.975)}
+.tbtn:hover,.btn:hover,.fb-btn:hover,.x:hover,.open-link:hover,.step button:hover,.vt:hover,.rc:hover{transform:translateY(-1px)}
+.tbtn,.btn,.fb-btn,.x,.open-link,.vt,.step button,.rc{position:relative;overflow:hidden}
+.click-ripple{position:absolute;border-radius:50%;pointer-events:none;transform:scale(0);opacity:.3;background:currentColor;animation:clickRipple .52s var(--motion-ease) forwards}
+@keyframes clickRipple{to{transform:scale(1);opacity:0}}
+.page,.gen-in,.chatwrap,.clip-view{animation:softEnter .38s var(--motion-ease) both}
+@keyframes softEnter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.meter i{transition:width .65s var(--motion-ease)}
+.drawer{will-change:transform;transition:transform .32s var(--motion-ease)}
+.veil{transition:opacity .28s var(--motion-ease)}
+.fb:focus-within,.gen-ctl:focus-within{border-color:rgba(122,133,255,.55);box-shadow:0 12px 34px rgba(0,0,0,.18)}
+body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease,transform .14s ease}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}body.page-leave{opacity:1;transform:none}}
+</style>
 </head>
 <body oncontextmenu="return false">
 {% set vids = videos|reverse|list %}
