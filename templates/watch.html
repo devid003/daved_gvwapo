@@ -1077,9 +1077,9 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
 <script>
 (function(){
   var tabs=[].slice.call(document.querySelectorAll('.views .vt')); if(!tabs.length)return;
-  var body=document.body, vid=document.getElementById('vid'), vidSrc='', names={'tab-lessons':'','tab-create':'create','tab-auto':'auto','tab-chat':'chat','tab-clip':'clip'};
+  var body=document.body, vid=document.getElementById('vid'), vidSrc='', names={'tab-lessons':'','tab-create':'create','tab-auto':'auto','tab-chat':'chat','tab-clip':'clip','tab-voice':'voice'};
   function view(name,push){
-    body.classList.toggle('v-create',name==='create'); body.classList.toggle('v-auto',name==='auto'); body.classList.toggle('v-chat',name==='chat'); body.classList.toggle('v-clip',name==='clip');
+    body.classList.toggle('v-create',name==='create'); body.classList.toggle('v-auto',name==='auto'); body.classList.toggle('v-chat',name==='chat'); body.classList.toggle('v-clip',name==='clip'); body.classList.toggle('v-voice',name==='voice');
     tabs.forEach(function(t){t.setAttribute('aria-selected',String(names[t.id]===name));});
     if(vid){ if(name){ if(vid.getAttribute('src')){vidSrc=vid.getAttribute('src');vid.removeAttribute('src');} }
              else if(vidSrc&&!vid.getAttribute('src')){vid.setAttribute('src',vidSrc);} }
@@ -1092,7 +1092,7 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
     t.addEventListener('keydown',function(e){if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();
       var o=tabs[(i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length];o.focus();o.click();}});
   });
-  function fromHash(){var h=location.hash.slice(1);return (h==='create'&&document.getElementById('gen'))||(h==='auto'&&document.getElementById('ae'))||(h==='chat'&&document.getElementById('chat-view'))||(h==='clip'&&document.getElementById('clip-view'))?h:'';}
+  function fromHash(){var h=location.hash.slice(1);return (h==='create'&&document.getElementById('gen'))||(h==='auto'&&document.getElementById('ae'))||(h==='chat'&&document.getElementById('chat-view'))||(h==='clip'&&document.getElementById('clip-view'))||(h==='voice'&&document.getElementById('voice-view'))?h:'';}
   if(fromHash())view(fromHash(),false);
   window.addEventListener('hashchange',function(){view(fromHash(),false);});
 })();
@@ -1394,20 +1394,7 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
 </script>
 
 
-<script>
-(function(){
- const input=document.getElementById('voice-text');if(!input)return;
- const count=document.getElementById('voice-count'),profile=document.getElementById('voice-profile'),provider=document.getElementById('voice-provider'),choice=document.getElementById('voice-choice'),status=document.getElementById('voice-status'),go=document.getElementById('voice-generate'),audio=document.getElementById('voice-audio'),download=document.getElementById('voice-download'),logbox=document.getElementById('voice-log');
- let audioUrl=null;
- input.addEventListener('input',()=>count.textContent=input.value.length.toLocaleString()+' / 5,000 characters');
- const edgeOptions=Array.from(choice.options).map(o=>({value:o.value,text:o.text}));let fishVoices=[];
- async function loadVoices(){try{const r=await fetch('/watch/voiceover/voices',{credentials:'same-origin'});const d=await r.json();if(d.enabled&&d.voices&&d.voices.length){fishVoices=d.voices;choice.innerHTML=fishVoices.map(v=>'<option value="'+esc(v.id)+'">'+esc(v.name)+(v.author?' · '+esc(v.author):'')+'</option>').join('');provider.value='fish';showProfile();}else{provider.value='edge';status.textContent=d.message||'Fish Audio key not configured; using Edge TTS fallback.';}}catch(e){provider.value='edge';status.textContent='Could not load Fish Audio voices; Edge TTS fallback is available.';}}
- function showProfile(){const v=fishVoices.find(x=>x.id===choice.value);if(!v){profile.textContent='Edge TTS voice selected.';return;}const desc=v.description||'No creator description supplied for this voice.';const tags=(v.tags||[]).map(x=>'<span class="tag">'+esc(x)+'</span>').join('');profile.innerHTML='<b>'+esc(v.name)+'</b>'+(v.author?' · '+esc(v.author):'')+'<div>'+esc(desc)+'</div>'+(tags?'<div class="tags">'+tags+'</div>':'');}
- function esc(v){return String(v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
- async function refresh(){try{const r=await fetch('/watch/voiceover/logs',{credentials:'same-origin'});if(!r.ok)return;const d=await r.json();logbox.innerHTML=d.logs.length?d.logs.map(x=>'<p>'+esc(new Date(x.time).toLocaleTimeString())+' <b class="'+esc(x.status)+'">['+esc(x.status)+']</b> '+esc(x.user)+' · '+esc(x.message)+(x.elapsed_ms?' · '+x.elapsed_ms+'ms':'')+'</p>').join(''):'<p>No events yet.</p>';}catch(e){}}
- choice.addEventListener('change',showProfile);
- provider.addEventListener('change',()=>{if(provider.value==='edge'){choice.innerHTML=edgeOptions.map(o=>'<option value="'+esc(o.value)+'">'+esc(o.text)+'</option>').join('');showProfile();}else{loadVoices();}});
- go.addEventListener('click',async()=>{
-  const script=input.value.trim();if(!script){status.textContent='Please enter your script.';return;}
-  if(!document.getElementById('voice-consent').checked){status.textContent='Please confirm you have permission to use the submitted content.';return;}
-  go
+
+
+</body>
+</html>
