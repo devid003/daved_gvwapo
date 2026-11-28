@@ -575,7 +575,7 @@ body.v-create #lessons-view,body.v-auto #lessons-view,body.v-chat #lessons-view,
 .lmodal[hidden]{display:none}
 .lmodal-back{position:absolute;inset:0;background:rgba(5,8,14,.78);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}
 .lmodal-box{position:relative;z-index:1;width:100%;max-width:1040px;max-height:94vh;overflow:auto;background:var(--panel);border:1px solid var(--line2);border-radius:18px;box-shadow:0 40px 100px -30px rgba(0,0,0,.9);padding:clamp(14px,2vw,22px)}
-.lmodal-x{position:absolute;top:12px;right:12px;z-index:3;width:38px;height:38px;border-radius:10px;border:1px solid var(--line2);background:rgba(10,14,22,.85);color:var(--ink);font-size:22px;line-height:1;cursor:pointer}
+.lmodal-x{position:sticky;top:0;float:right;margin:0 0 -38px auto;z-index:10;display:grid;place-items:center;width:40px;height:40px;border-radius:10px;border:1px solid var(--line2);background:rgba(10,14,22,.96);color:var(--ink);font-size:24px;line-height:1;cursor:pointer;box-shadow:0 4px 18px rgba(0,0,0,.35)}
 .lmodal-x:hover{background:var(--raise)}
 .lmodal .stage{min-width:0}
 .lmodal .about{padding:18px 4px 0}
@@ -1403,13 +1403,27 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
 (function(){
   var modal=document.getElementById('player-modal'), rail=document.getElementById('rail');
   if(!modal||!rail)return;
-  var vid=document.getElementById('vid'), body=document.body;
-  function openM(){modal.hidden=false;body.classList.add('lmodal-open');}
-  function closeM(){if(modal.hidden)return;modal.hidden=true;body.classList.remove('lmodal-open');if(vid)vid.removeAttribute('src');}
+  var vid=document.getElementById('vid'), body=document.body, modalHistory=false;
+  function openM(){
+    if(!modal.hidden)return;
+    modal.hidden=false;body.classList.add('lmodal-open');
+    try{history.pushState({lessonPlayer:true},'',location.pathname+location.search+'#lesson-player');modalHistory=true;}catch(e){}
+    var x=modal.querySelector('.lmodal-x');if(x)x.focus();
+  }
+  function closeM(fromPop){
+    if(modal.hidden)return;
+    modal.hidden=true;body.classList.remove('lmodal-open');
+    if(vid){vid.removeAttribute('src');}
+    if(modalHistory&&!fromPop){
+      modalHistory=false;
+      if(history.state&&history.state.lessonPlayer){history.back();}
+    }else{modalHistory=false;}
+  }
   rail.addEventListener('click',function(e){if(e.target.closest('.step button'))openM();});
-  Array.prototype.forEach.call(modal.querySelectorAll('[data-close]'),function(el){el.addEventListener('click',closeM);});
-  document.addEventListener('keydown',function(e){if(e.key==='Escape')closeM();});
-  document.addEventListener('viewchange',closeM);
+  Array.prototype.forEach.call(modal.querySelectorAll('[data-close]'),function(el){el.addEventListener('click',function(){closeM(false);});});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!modal.hidden){e.preventDefault();closeM(false);}});
+  window.addEventListener('popstate',function(){if(!modal.hidden)closeM(true);});
+  document.addEventListener('viewchange',function(){if(!modal.hidden)closeM(false);});
 })();
 </script>
 
