@@ -72,15 +72,27 @@ async def fish_voices(request):
             return JSONResponse({"ok": False, "enabled": False, "provider": "edge", "voices": [],
                                  "message": "Could not load the Edge TTS voice library."}, status_code=502)
     try:
-        raw, _ = await asyncio.to_thread(_fish_request, FISH_API + "/model?page_size=100&page_number=1&sort_by=task_count")
-        data = json.loads(raw.decode("utf-8"))
         voices = []
-        for item in data.get("items", []):
-            if item.get("type") != "svc" or item.get("dmca_taken_down") or item.get("visibility") not in (None, "public"):
-                continue
-            model_id = str(item.get("_id", ""))
-            title = str(item.get("title") or "Unnamed voice").strip()
-            if model_id:
+        seen_ids = set()
+        page_number = 1
+        page_size = 100
+        # Fish Audio paginates its public model directory; keep requesting pages
+        # until the service returns a short/empty page, with a safety ceiling.
+        while page_number <= 100:
+            raw, _ = await asyncio.to_thread(
+                _fish_request,
+                FISH_API + f"/model?page_size={page_size}&page_number={page_number}&sort_by=task_count"
+            )
+            data = json.loads(raw.decode("utf-8"))
+            items = data.get("items", [])
+            for item in items:
+                if item.get("type") != "svc" or item.get("dmca_taken_down") or item.get("visibility") not in (None, "public"):
+                    continue
+                model_id = str(item.get("_id", ""))
+                if not model_id or model_id in seen_ids:
+                    continue
+                seen_ids.add(model_id)
+                title = str(item.get("title") or "Unnamed voice").strip()
                 author = (item.get("author") or {}).get("nickname", "")
                 description = str(item.get("description") or item.get("voice_description") or "").strip()
                 tags = item.get("tags") or item.get("languages") or []
@@ -91,6 +103,9 @@ async def fish_voices(request):
                     "id": model_id, "name": title[:100], "author": str(author)[:60],
                     "description": description[:240], "tags": tags
                 })
+            if len(items) < page_size:
+                break
+            page_number += 1
         _log("system", "SUCCESS", f"Fish Audio voice library loaded · {len(voices)} public voices")
         edge_voices = await _edge_voice_library()
         return JSONResponse({"ok": True, "enabled": True, "voices": voices, "edge_voices": edge_voices})
