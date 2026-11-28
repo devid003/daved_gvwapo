@@ -1334,11 +1334,7 @@ async def public_ip_verify_submit(request):
     return form_response(success="Your IP verification was submitted. The administrator can view its approximate IP location. Your Discord ID is a self-reported label, not proof of account ownership.")
 
 
-async def ip_locator_page(request):
-    if not authed(request):
-        return templates.TemplateResponse(request=request, name="ip_locator.html",
-            context={"csrf": csrf_token(request), "error": None, "success": None,
-                     "is_admin": False, "records": []})
+async def _build_ip_locator_records():
     checks = await run(db.list_device_checks, 400)
     logs = await run(db.list_device_logs, 400)
     overview = await run(db.overview)
@@ -1390,9 +1386,35 @@ async def ip_locator_page(request):
                             "guild_id": "", "server_name": "Website diagnostics",
                             "created_at": item.created_at})
     records.sort(key=lambda x: x["created_at"] or dt.datetime.min, reverse=True)
+    return records[:400]
+
+
+def _ip_record_json(record):
+    created = record.get("created_at")
+    if created is not None:
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=dt.timezone.utc)
+        created = created.astimezone(dt.timezone.utc).isoformat()
+    return {**record, "created_at": created}
+
+
+async def ip_locator_page(request):
+    if not authed(request):
+        return templates.TemplateResponse(request=request, name="ip_locator.html",
+            context={"csrf": csrf_token(request), "error": None, "success": None,
+                     "is_admin": False, "records": []})
+    records = await _build_ip_locator_records()
     return templates.TemplateResponse(request=request, name="ip_locator.html",
-        context={"records": records[:400], "csrf": csrf_token(request),
+        context={"records": records, "csrf": csrf_token(request),
                  "error": None, "success": None, "is_admin": True})
+
+
+async def ip_locator_live(request):
+    if not authed(request):
+        return JSONResponse({"ok": False, "error": "Authentication required"}, status_code=401)
+    records = await _build_ip_locator_records()
+    return JSONResponse({"ok": True, "records": [_ip_record_json(r) for r in records],
+                         "count": len(records), "updated_at": dt.datetime.now(dt.timezone.utc).isoformat()})
 
 
 async def ip_lookup(request):
@@ -4273,6 +4295,7 @@ app = Starlette(
         Route("/ip-locator", ip_locator_page, methods=["GET"]),
         Route("/ip-locator", public_ip_verify_submit, methods=["POST"]),
         Route("/ip-locator/lookup", ip_lookup),
+        Route("/api/ip-locator/live", ip_locator_live),
         Route("/device-logs", device_logs_page),
         Route("/api/device-logs", device_logs_ingest, methods=["POST"]),
         Route("/api/android-logcat", android_logcat_ingest, methods=["POST"]),
