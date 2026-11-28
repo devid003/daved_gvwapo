@@ -172,6 +172,24 @@ a{color:inherit}
 .gen{display:none}
 .v-create .gen{display:block}
 
+
+.voice-view{display:none;max-width:1320px;margin:0 auto;padding:28px 22px 64px}
+.v-voice #lessons-view,.v-voice .clip-view{display:none!important}
+.v-voice .voice-view{display:block}
+.voice-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(300px,.85fr);gap:20px}
+.voice-card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px;min-width:0}
+.voice-card h1{font-size:24px;margin:0 0 5px}.voice-card p{color:var(--muted);margin:0 0 18px}
+.voice-card label{display:block;color:var(--soft);font-size:13px;font-weight:600;margin:14px 0 7px}
+.voice-card textarea,.voice-card select{width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line2);border-radius:10px;padding:12px;font:inherit}
+.voice-card textarea{min-height:220px;resize:vertical;-webkit-user-select:text;user-select:text}
+.voice-options{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.voice-card button{height:44px;padding:0 18px;border:0;border-radius:10px;background:var(--brand);color:white;font-weight:700;cursor:pointer}
+.voice-card button:disabled{opacity:.5}.voice-status{min-height:24px;color:var(--muted);font-size:13px;margin-top:10px}
+.voice-audio{width:100%;margin-top:18px}.voice-log{background:#080b11;border:1px solid #263247;border-radius:10px;padding:12px;max-height:380px;overflow:auto;font:12px/1.55 ui-monospace,monospace;color:#b8c6d9}
+.voice-log p{margin:0 0 7px;color:#b8c6d9;overflow-wrap:anywhere}.voice-log .SUCCESS{color:#66d99b}.voice-log .ERROR{color:#ff8585}.voice-log .RUNNING{color:#f2c66d}
+@media(max-width:850px){.voice-grid{grid-template-columns:1fr}.voice-view{padding:18px 14px 54px}}
+@media(max-width:480px){.voice-options{grid-template-columns:1fr}}
+
 .clip-view{display:none}.v-clip #lessons-view{display:none}.v-clip .clip-view{display:block}
 /* ---------- image generator ---------- */
 .gen [hidden]{display:none!important}
@@ -629,6 +647,7 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.8"/><path d="M21 15l-5-5L5 21"/></svg>Create images</button>{% endif %}
   {% if ae.show %}<button class="vt" type="button" role="tab" id="tab-auto" aria-selected="false" aria-controls="ae">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h11a3 3 0 0 1 3 3v7H7a3 3 0 0 1-3-3V7z"/><path d="M18 11l3-2v8l-3-2"/><path d="M8 3.5l.7 1.6 1.6.7-1.6.7L8 8.1l-.7-1.6-1.6-.7 1.6-.7z" fill="currentColor"/></svg>Auto edit</button>{% endif %}
+  <button class="vt" type="button" role="tab" id="tab-voice" aria-selected="false" aria-controls="voice-view">🎙 Voice Over</button>
   <button class="vt" type="button" role="tab" id="tab-clip" aria-selected="false" aria-controls="clip-view">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/><path d="M20 8l-4 2m4 6l-4-2" /></svg>Auto Clip</button>
   {% if chat_ready() %}<button class="vt" type="button" role="tab" id="tab-chat" aria-selected="false" aria-controls="chat-view">
@@ -686,6 +705,37 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
 {% endif %}
 </div>
 
+
+<section class="voice-view" id="voice-view" role="tabpanel" aria-labelledby="tab-voice">
+ <div class="voice-grid">
+  <div class="voice-card">
+   <h1>AI Voice Over Studio</h1>
+   <p>Free, keyless text-to-speech for Filipino and English narration. Create an MP3 from your script.</p>
+   <label for="voice-text">Your script</label>
+   <textarea id="voice-text" maxlength="5000" placeholder="Type or paste your narration here..."></textarea>
+   <div class="gen-count"><span id="voice-count">0 / 5,000 characters</span><span>MP3 output</span></div>
+   <div class="voice-options">
+    <div><label for="voice-choice">Voice</label><select id="voice-choice">
+     <option value="fil-PH-BlessicaNeural">Filipino · Blessica (Female)</option><option value="fil-PH-AngeloNeural">Filipino · Angelo (Male)</option>
+     <option value="en-US-AriaNeural">English · Aria (Female)</option><option value="en-US-GuyNeural">English · Guy (Male)</option>
+     <option value="en-GB-SoniaNeural">English UK · Sonia (Female)</option><option value="en-GB-RyanNeural">English UK · Ryan (Male)</option>
+    </select></div>
+    <div><label for="voice-rate">Speaking speed</label><select id="voice-rate">
+     <option value="-20%">Slow</option><option value="-10%">A little slow</option><option value="0%" selected>Normal</option><option value="+10%">A little fast</option><option value="+20%">Fast</option>
+    </select></div>
+   </div>
+   <label><input type="checkbox" id="voice-consent" style="width:auto;margin-right:7px"> I have permission to use the submitted content and voice material.</label>
+   <button id="voice-generate" type="button">Generate Voice Over</button>
+   <div class="voice-status" id="voice-status" role="status" aria-live="polite">Ready · No API key required</div>
+   <audio class="voice-audio" id="voice-audio" controls hidden></audio>
+   <a class="btn" id="voice-download" hidden download="syndicate-voiceover.mp3" style="margin-top:12px">Download MP3</a>
+  </div>
+  <div class="voice-card">
+   <h1>LIVE LOGCAT</h1><p>Generation events, timestamps, processing time and service errors. Logs are temporary and held in memory.</p>
+   <div class="voice-log" id="voice-log" aria-live="polite"><p>Waiting for voice-over activity...</p></div>
+  </div>
+ </div>
+</section>
 <section class="clip-view" id="clip-view" role="tabpanel" aria-labelledby="tab-clip">
   <div style="max-width:1100px;margin:0 auto;padding:24px 22px 64px">
 <section class="ac-wrap" id="autoclip-panel" aria-labelledby="autoclip-title">
@@ -1101,9 +1151,9 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
 <script>
 (function(){
   var tabs=[].slice.call(document.querySelectorAll('.views .vt')); if(!tabs.length)return;
-  var body=document.body, vid=document.getElementById('vid'), vidSrc='', names={'tab-lessons':'','tab-create':'create','tab-auto':'auto','tab-chat':'chat','tab-clip':'clip'};
+  var body=document.body, vid=document.getElementById('vid'), vidSrc='', names={'tab-lessons':'','tab-create':'create','tab-auto':'auto','tab-chat':'chat','tab-clip':'clip','tab-voice':'voice'};
   function view(name,push){
-    body.classList.toggle('v-create',name==='create'); body.classList.toggle('v-auto',name==='auto'); body.classList.toggle('v-chat',name==='chat'); body.classList.toggle('v-clip',name==='clip');
+    body.classList.toggle('v-create',name==='create'); body.classList.toggle('v-auto',name==='auto'); body.classList.toggle('v-chat',name==='chat'); body.classList.toggle('v-clip',name==='clip'); body.classList.toggle('v-voice',name==='voice');
     tabs.forEach(function(t){t.setAttribute('aria-selected',String(names[t.id]===name));});
     if(vid){ if(name){ if(vid.getAttribute('src')){vidSrc=vid.getAttribute('src');vid.removeAttribute('src');} }
              else if(vidSrc&&!vid.getAttribute('src')){vid.setAttribute('src',vidSrc);} }
@@ -1116,7 +1166,7 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
     t.addEventListener('keydown',function(e){if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();
       var o=tabs[(i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length];o.focus();o.click();}});
   });
-  function fromHash(){var h=location.hash.slice(1);return (h==='create'&&document.getElementById('gen'))||(h==='auto'&&document.getElementById('ae'))||(h==='chat'&&document.getElementById('chat-view'))||(h==='clip'&&document.getElementById('clip-view'))?h:'';}
+  function fromHash(){var h=location.hash.slice(1);return (h==='create'&&document.getElementById('gen'))||(h==='auto'&&document.getElementById('ae'))||(h==='chat'&&document.getElementById('chat-view'))||(h==='clip'&&document.getElementById('clip-view'))||(h==='voice'&&document.getElementById('voice-view'))?h:'';}
   if(fromHash())view(fromHash(),false);
   window.addEventListener('hashchange',function(){view(fromHash(),false);});
 })();
@@ -1414,6 +1464,30 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
   };
   updateClock();
   window.setInterval(updateClock, 1000);
+})();
+</script>
+
+
+<script>
+(function(){
+ const input=document.getElementById('voice-text');if(!input)return;
+ const count=document.getElementById('voice-count'),status=document.getElementById('voice-status'),go=document.getElementById('voice-generate'),audio=document.getElementById('voice-audio'),download=document.getElementById('voice-download'),logbox=document.getElementById('voice-log');
+ let audioUrl=null;
+ input.addEventListener('input',()=>count.textContent=input.value.length.toLocaleString()+' / 5,000 characters');
+ function esc(v){return String(v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+ async function refresh(){try{const r=await fetch('/watch/voiceover/logs',{credentials:'same-origin'});if(!r.ok)return;const d=await r.json();logbox.innerHTML=d.logs.length?d.logs.map(x=>'<p>'+esc(new Date(x.time).toLocaleTimeString())+' <b class="'+esc(x.status)+'">['+esc(x.status)+']</b> '+esc(x.user)+' · '+esc(x.message)+(x.elapsed_ms?' · '+x.elapsed_ms+'ms':'')+'</p>').join(''):'<p>No events yet.</p>';}catch(e){}}
+ go.addEventListener('click',async()=>{
+  const script=input.value.trim();if(!script){status.textContent='Please enter your script.';return;}
+  if(!document.getElementById('voice-consent').checked){status.textContent='Please confirm you have permission to use the submitted content.';return;}
+  go.disabled=true;status.textContent='Generating audio…';audio.hidden=true;download.hidden=true;
+  try{
+   const response=await fetch('/watch/voiceover/generate',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':'{{ csrf }}'},body:JSON.stringify({text:script,voice:document.getElementById('voice-choice').value,rate:document.getElementById('voice-rate').value})});
+   if(!response.ok){let msg='Voice generation failed.';try{const d=await response.json();msg=d.message||msg;}catch(e){}throw new Error(msg);}
+   const blob=await response.blob();if(audioUrl)URL.revokeObjectURL(audioUrl);audioUrl=URL.createObjectURL(blob);audio.src=audioUrl;audio.hidden=false;download.href=audioUrl;download.hidden=false;status.textContent='Audio generated successfully.';
+  }catch(e){status.textContent=e.message||'Unable to generate audio right now.';}
+  finally{go.disabled=false;refresh();}
+ });
+ refresh();setInterval(refresh,5000);
 })();
 </script>
 
