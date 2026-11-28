@@ -30,7 +30,7 @@ def _fish_key():
     return os.getenv("FISH_API_KEY", "").strip()
 
 def _fish_request(url, method="GET", payload=None, timeout=45):
-    headers = {"Authorization": "Bearer " + _fish_key()}
+    headers = {"Authorization": "Bearer " + _fish_key(), "model": "s2.1-pro-free"}
     body = None
     if payload is not None:
         headers["Content-Type"] = "application/json"
@@ -53,7 +53,15 @@ async def fish_voices(request):
             title = str(item.get("title") or "Unnamed voice").strip()
             if model_id:
                 author = (item.get("author") or {}).get("nickname", "")
-                voices.append({"id": model_id, "name": title[:100], "author": str(author)[:60]})
+                description = str(item.get("description") or item.get("voice_description") or "").strip()
+                tags = item.get("tags") or item.get("languages") or []
+                if isinstance(tags, str):
+                    tags = [x.strip() for x in tags.split(",") if x.strip()]
+                tags = [str(x)[:32] for x in tags[:8]]
+                voices.append({
+                    "id": model_id, "name": title[:100], "author": str(author)[:60],
+                    "description": description[:240], "tags": tags
+                })
         return JSONResponse({"ok": True, "enabled": True, "voices": voices})
     except urllib.error.HTTPError as exc:
         detail = exc.read(500).decode("utf-8", "replace")
