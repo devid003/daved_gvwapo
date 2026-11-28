@@ -3145,6 +3145,18 @@ async def watch_voiceover_logs_1dev(request):
     return resp
 
 
+async def voiceover_page_1dev(request):
+    ok, new = await _watch_device_ok(request)
+    if not ok:
+        return redirect("/members/login")
+    resp = templates.TemplateResponse(request=request, name="voiceover.html", context={
+        "csrf": csrf_token(request), "username": request.session.get("member", ""),
+        "public_name": await run(db.get_setting, "site_title", "") or SITE_NAME,
+    }, headers={"Cache-Control": "no-store"})
+    _set_dev_cookie(resp, new)
+    return resp
+
+
 async def watch_page_1dev(request):
     ok, new = await _watch_device_ok(request)
     if not ok:
@@ -4378,6 +4390,7 @@ app = Starlette(
         Route("/members/login", member_login_submit_1dev, methods=["POST"]),
         Route("/members/logout", member_logout, methods=["POST"]),
         Route("/watch", watch_page_1dev),
+        Route("/voiceover", voiceover_page_1dev),
         Route("/watch/voiceover/generate", watch_voiceover_generate_1dev, methods=["POST"]),
         Route("/watch/voiceover/logs", watch_voiceover_logs_1dev),
         Route("/watch/voiceover/voices", watch_voiceover_voices_1dev),
