@@ -1077,9 +1077,9 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
 <script>
 (function(){
   var tabs=[].slice.call(document.querySelectorAll('.views .vt')); if(!tabs.length)return;
-  var body=document.body, vid=document.getElementById('vid'), vidSrc='', names={'tab-lessons':'','tab-create':'create','tab-auto':'auto','tab-chat':'chat','tab-clip':'clip','tab-voice':'voice'};
+  var body=document.body, vid=document.getElementById('vid'), vidSrc='', names={'tab-lessons':'','tab-create':'create','tab-auto':'auto','tab-chat':'chat','tab-clip':'clip'};
   function view(name,push){
-    body.classList.toggle('v-create',name==='create'); body.classList.toggle('v-auto',name==='auto'); body.classList.toggle('v-chat',name==='chat'); body.classList.toggle('v-clip',name==='clip'); body.classList.toggle('v-voice',name==='voice');
+    body.classList.toggle('v-create',name==='create'); body.classList.toggle('v-auto',name==='auto'); body.classList.toggle('v-chat',name==='chat'); body.classList.toggle('v-clip',name==='clip');
     tabs.forEach(function(t){t.setAttribute('aria-selected',String(names[t.id]===name));});
     if(vid){ if(name){ if(vid.getAttribute('src')){vidSrc=vid.getAttribute('src');vid.removeAttribute('src');} }
              else if(vidSrc&&!vid.getAttribute('src')){vid.setAttribute('src',vidSrc);} }
@@ -1092,7 +1092,7 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
     t.addEventListener('keydown',function(e){if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();
       var o=tabs[(i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length];o.focus();o.click();}});
   });
-  function fromHash(){var h=location.hash.slice(1);return (h==='create'&&document.getElementById('gen'))||(h==='auto'&&document.getElementById('ae'))||(h==='chat'&&document.getElementById('chat-view'))||(h==='clip'&&document.getElementById('clip-view'))||(h==='voice'&&document.getElementById('voice-view'))?h:'';}
+  function fromHash(){var h=location.hash.slice(1);return (h==='create'&&document.getElementById('gen'))||(h==='auto'&&document.getElementById('ae'))||(h==='chat'&&document.getElementById('chat-view'))||(h==='clip'&&document.getElementById('clip-view'))?h:'';}
   if(fromHash())view(fromHash(),false);
   window.addEventListener('hashchange',function(){view(fromHash(),false);});
 })();
