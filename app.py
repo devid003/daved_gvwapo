@@ -44,6 +44,7 @@ import prompts as promptlib  # noqa: E402
 import daily_word  # noqa: E402  (motivation + Bible verse at 6 AM, 3 PM, 10 PM)
 import autoedit  # noqa: E402  (Auto edit: whole videos from a niche, for members the owner picks)
 import autoclip  # noqa: E402 (free watermark-free source video clipping)
+import voice_over  # noqa: E402 (free keyless voice-over studio)
 
 # Accept either POLLINATIONS_KEY or POLLINATIONS_TOKEN (render.yaml set TOKEN; the code reads KEY).
 if not os.getenv("POLLINATIONS_KEY", "").strip() and os.getenv("POLLINATIONS_TOKEN", "").strip():
@@ -3117,6 +3118,24 @@ async def member_prompt_generate(request):
                          "download": base64.b64encode(file_data).decode("ascii")})
 
 
+async def watch_voiceover_generate_1dev(request):
+    ok, new = await _watch_device_ok(request)
+    if not ok:
+        return JSONResponse({"ok": False, "message": "Please sign in on your approved device."}, status_code=401)
+    resp = await voice_over.generate(request)
+    _set_dev_cookie(resp, new)
+    return resp
+
+
+async def watch_voiceover_logs_1dev(request):
+    ok, new = await _watch_device_ok(request)
+    if not ok:
+        return JSONResponse({"ok": False}, status_code=401)
+    resp = await voice_over.logs(request)
+    _set_dev_cookie(resp, new)
+    return resp
+
+
 async def watch_page_1dev(request):
     ok, new = await _watch_device_ok(request)
     if not ok:
@@ -4350,6 +4369,8 @@ app = Starlette(
         Route("/members/login", member_login_submit_1dev, methods=["POST"]),
         Route("/members/logout", member_logout, methods=["POST"]),
         Route("/watch", watch_page_1dev),
+        Route("/watch/voiceover/generate", watch_voiceover_generate_1dev, methods=["POST"]),
+        Route("/watch/voiceover/logs", watch_voiceover_logs_1dev),
         Route("/watch/prompts", member_prompt_library),
         Route("/watch/prompts/generate", member_prompt_generate, methods=["POST"]),
     Route("/autoclip", autoclip_shortlink),
