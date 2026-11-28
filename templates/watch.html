@@ -42,6 +42,11 @@ a{color:inherit}
 .me{display:flex;align-items:center;gap:9px;padding-left:4px;color:var(--soft);font-size:14px;min-width:0}
 .av{flex:0 0 30px;height:30px;border-radius:50%;background:var(--raise);border:1px solid var(--line2);display:grid;place-items:center;font-weight:700;font-size:13px;color:var(--ink)}
 .me .nm{max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.live-meta{display:flex;align-items:center;gap:9px;color:var(--faint);font-size:11px;line-height:1.2;white-space:nowrap}
+.live-meta span{display:flex;flex-direction:column;gap:2px;letter-spacing:.04em}
+.live-meta b{font-size:12px;font-weight:600;color:var(--soft);letter-spacing:0}
+.resources-tab{height:42px}
+.resources-tab[aria-expanded="true"]{color:var(--ink)}
 
 /* ---------- layout ---------- */
 .page{max-width:1320px;margin:0 auto;padding:26px 22px 64px;display:grid;grid-template-columns:minmax(0,1fr) 352px;gap:26px;align-items:start}
@@ -585,11 +590,7 @@ body.lmodal-open{overflow:hidden}
 <header class="bar"><div class="bar-in">
   <a class="brand" href="/"><span class="mark">{{ public_name[:1]|upper }}</span><b>{{ public_name }} <span class="sub">tutorials</span></b></a>
   <span class="grow"></span>
-  <button class="tbtn" type="button" id="res-open" aria-haspopup="dialog" aria-controls="drawer">
-    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>
-    <span class="lbl">Resources</span><span class="new" id="res-new" hidden></span>
-  </button>
-  <div class="me"><span class="av">{{ username[:1]|upper }}</span><span class="nm">{{ username }}</span></div>
+  <div class="me"><span class="av">{{ username[:1]|upper }}</span><span class="nm">{{ username }}</span><span class="live-meta"><span title="Your browser timezone">TZ <b id="member-timezone">Detecting…</b></span><span title="Connection round-trip time">PING <b id="member-ping">— ms</b></span></span></div>
   <form method="post" action="/members/logout" style="margin:0"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="tbtn out">Log out</button></form>
 </div></header>
 {% set ig = imagine_member(username) if imagine_member is defined else {} %}
@@ -597,6 +598,10 @@ body.lmodal-open{overflow:hidden}
 {% if true %}
 <nav class="views" aria-label="Sections"><div class="views-in" role="tablist">
   <a class="vt" href="/watch/prompts" style="text-decoration:none"><span aria-hidden="true">✦</span> Prompt Library</a>
+  <button class="vt resources-tab" type="button" id="res-open" aria-haspopup="dialog" aria-controls="drawer">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>
+    Resources<span class="new" id="res-new" hidden></span>
+  </button>
   <button class="vt" type="button" role="tab" id="tab-lessons" aria-selected="true" aria-controls="lessons-view">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/></svg>Lessons</button>
   {% if ig.show %}<button class="vt" type="button" role="tab" id="tab-create" aria-selected="false" aria-controls="gen">
@@ -1372,5 +1377,40 @@ body.lmodal-open{overflow:hidden}
   document.addEventListener('viewchange',closeM);
 })();
 </script>
+
+<script>
+(() => {
+  const tz = document.getElementById('member-timezone');
+  const ping = document.getElementById('member-ping');
+  if (tz) {
+    try {
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Local';
+      tz.textContent = zone.split('/').pop().replaceAll('_', ' ');
+      tz.title = zone;
+    } catch (_) { tz.textContent = 'Local'; }
+  }
+  if (ping) {
+    const measure = async () => {
+      const start = performance.now();
+      try {
+        const response = await fetch('/watch', {
+          method: 'HEAD',
+          cache: 'no-store',
+          credentials: 'same-origin'
+        });
+        if (!response.ok) throw new Error('Ping failed');
+        ping.textContent = Math.max(1, Math.round(performance.now() - start)) + ' ms';
+        ping.title = 'Measured browser-to-server round-trip time';
+      } catch (_) {
+        ping.textContent = '— ms';
+        ping.title = 'Ping unavailable';
+      }
+    };
+    measure();
+    window.setInterval(measure, 30000);
+  }
+})();
+</script>
+
 </body>
 </html>
