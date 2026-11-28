@@ -689,38 +689,6 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
 </div>
 
 
-<section class="voice-view" id="voice-view" role="tabpanel" aria-labelledby="tab-voice">
- <div class="voice-grid">
-  <div class="voice-card">
-   <h1>AI Voice Over Studio</h1>
-   <p>Choose from Fish Audio community voices or use free Edge TTS fallback. Create an MP3 from your script.</p>
-   <label for="voice-text">Your script</label>
-   <textarea id="voice-text" maxlength="5000" placeholder="Type or paste your narration here..."></textarea>
-   <div class="gen-count"><span id="voice-count">0 / 5,000 characters</span><span>MP3 output</span></div>
-   <div class="voice-options">
-    <div><label for="voice-provider">Provider</label><select id="voice-provider"><option value="fish">Fish Audio · S2.1 Pro Free</option><option value="edge">Edge TTS · Free fallback</option></select></div>
-    <div><label for="voice-choice">Voice library · Fish Audio</label><select id="voice-choice">
-     <option value="fil-PH-BlessicaNeural">Filipino · Blessica (Female)</option><option value="fil-PH-AngeloNeural">Filipino · Angelo (Male)</option>
-     <option value="en-US-AriaNeural">English · Aria (Female)</option><option value="en-US-GuyNeural">English · Guy (Male)</option>
-     <option value="en-GB-SoniaNeural">English UK · Sonia (Female)</option><option value="en-GB-RyanNeural">English UK · Ryan (Male)</option>
-    </select><div id="voice-profile" class="voice-profile" aria-live="polite">Choose a voice to see its profile.</div></div>
-    <div><label for="voice-rate">Speaking speed</label><select id="voice-rate">
-     <option value="-20%">Slow</option><option value="-10%">A little slow</option><option value="0%" selected>Normal</option><option value="+10%">A little fast</option><option value="+20%">Fast</option>
-    </select></div>
-   </div>
-   <label><input type="checkbox" id="voice-consent" style="width:auto;margin-right:7px"> I have permission to use the submitted content and voice material.</label>
-   <button id="voice-generate" type="button">Generate Voice Over</button>
-   <div class="voice-status" id="voice-status" role="status" aria-live="polite">Ready · No API key required</div>
-   <audio class="voice-auluemax="100" aria-valuenow="0" id="autoclip-progress-track"><div class="ac-progress-fill" id="autoclip-progress-fill"></div></div>
-          <div class="ac-progress-note" id="autoclip-progress-note">Please keep this page open while your clips are being created.</div>
-        </div>
-      </form>
-      <div class="ac-results" id="autoclip-results"></div>
-      <p class="ac-muted">Auto Clip selects up to 3 moments with the most scene changes, then exports each as an MP4. This is lightweight activity-based detection, not semantic AI: it cannot understand story context or guarantee the most meaningful moments. Video is center-cropped to fill the selected ratio. Free beta limit: 1 GB per member and 10 minutes per source video.</p>
-    </section>
-  </div>
-</section>
-
 {% if ig.show %}
 <section class="gen" id="gen" role="tabpanel" aria-labelledby="tab-create">
   <div class="gen-in">
@@ -1109,9 +1077,9 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
 <script>
 (function(){
   var tabs=[].slice.call(document.querySelectorAll('.views .vt')); if(!tabs.length)return;
-  var body=document.body, vid=document.getElementById('vid'), vidSrc='', names={'tab-lessons':'','tab-create':'create','tab-auto':'auto','tab-chat':'chat','tab-clip':'clip','tab-voice':'voice'};
+  var body=document.body, vid=document.getElementById('vid'), vidSrc='', names={'tab-lessons':'','tab-create':'create','tab-auto':'auto','tab-chat':'chat','tab-clip':'clip'};
   function view(name,push){
-    body.classList.toggle('v-create',name==='create'); body.classList.toggle('v-auto',name==='auto'); body.classList.toggle('v-chat',name==='chat'); body.classList.toggle('v-clip',name==='clip'); body.classList.toggle('v-voice',name==='voice');
+    body.classList.toggle('v-create',name==='create'); body.classList.toggle('v-auto',name==='auto'); body.classList.toggle('v-chat',name==='chat'); body.classList.toggle('v-clip',name==='clip');
     tabs.forEach(function(t){t.setAttribute('aria-selected',String(names[t.id]===name));});
     if(vid){ if(name){ if(vid.getAttribute('src')){vidSrc=vid.getAttribute('src');vid.removeAttribute('src');} }
              else if(vidSrc&&!vid.getAttribute('src')){vid.setAttribute('src',vidSrc);} }
@@ -1124,7 +1092,7 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
     t.addEventListener('keydown',function(e){if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();
       var o=tabs[(i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length];o.focus();o.click();}});
   });
-  function fromHash(){var h=location.hash.slice(1);return (h==='create'&&document.getElementById('gen'))||(h==='auto'&&document.getElementById('ae'))||(h==='chat'&&document.getElementById('chat-view'))||(h==='clip'&&document.getElementById('clip-view'))||(h==='voice'&&document.getElementById('voice-view'))?h:'';}
+  function fromHash(){var h=location.hash.slice(1);return (h==='create'&&document.getElementById('gen'))||(h==='auto'&&document.getElementById('ae'))||(h==='chat'&&document.getElementById('chat-view'))||(h==='clip'&&document.getElementById('clip-view'))?h:'';}
   if(fromHash())view(fromHash(),false);
   window.addEventListener('hashchange',function(){view(fromHash(),false);});
 })();
@@ -1442,17 +1410,4 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
  go.addEventListener('click',async()=>{
   const script=input.value.trim();if(!script){status.textContent='Please enter your script.';return;}
   if(!document.getElementById('voice-consent').checked){status.textContent='Please confirm you have permission to use the submitted content.';return;}
-  go.disabled=true;status.textContent='Generating audio…';audio.hidden=true;download.hidden=true;
-  try{
-   const response=await fetch('/watch/voiceover/generate',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':'{{ csrf }}'},body:JSON.stringify({text:script,provider:provider.value,voice:choice.value,rate:document.getElementById('voice-rate').value})});
-   if(!response.ok){let msg='Voice generation failed.';try{const d=await response.json();msg=d.message||msg;}catch(e){}throw new Error(msg);}
-   const blob=await response.blob();if(audioUrl)URL.revokeObjectURL(audioUrl);audioUrl=URL.createObjectURL(blob);audio.src=audioUrl;audio.hidden=false;download.href=audioUrl;download.hidden=false;status.textContent='Audio generated successfully.';
-  }catch(e){status.textContent=e.message||'Unable to generate audio right now.';}
-  finally{go.disabled=false;refresh();}
- });
- loadVoices();refresh();setInterval(refresh,5000);
-})();
-</script>
-
-</body>
-</html>
+  go
