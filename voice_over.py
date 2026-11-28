@@ -92,7 +92,8 @@ async def fish_voices(request):
                     "description": description[:240], "tags": tags
                 })
         _log("system", "SUCCESS", f"Fish Audio voice library loaded · {len(voices)} public voices")
-        return JSONResponse({"ok": True, "enabled": True, "voices": voices})
+        edge_voices = await _edge_voice_library()
+        return JSONResponse({"ok": True, "enabled": True, "voices": voices, "edge_voices": edge_voices})
     except urllib.error.HTTPError as exc:
         detail = exc.read(500).decode("utf-8", "replace")
         _log("system", "ERROR", f"Fish Audio voice list HTTP {exc.code}: {detail}")
