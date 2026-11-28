@@ -3127,6 +3127,15 @@ async def watch_voiceover_generate_1dev(request):
     return resp
 
 
+async def watch_voiceover_voices_1dev(request):
+    ok, new = await _watch_device_ok(request)
+    if not ok:
+        return JSONResponse({"ok": False}, status_code=401)
+    resp = await voice_over.fish_voices(request)
+    _set_dev_cookie(resp, new)
+    return resp
+
+
 async def watch_voiceover_logs_1dev(request):
     ok, new = await _watch_device_ok(request)
     if not ok:
@@ -4371,6 +4380,7 @@ app = Starlette(
         Route("/watch", watch_page_1dev),
         Route("/watch/voiceover/generate", watch_voiceover_generate_1dev, methods=["POST"]),
         Route("/watch/voiceover/logs", watch_voiceover_logs_1dev),
+        Route("/watch/voiceover/voices", watch_voiceover_voices_1dev),
         Route("/watch/prompts", member_prompt_library),
         Route("/watch/prompts/generate", member_prompt_generate, methods=["POST"]),
     Route("/autoclip", autoclip_shortlink),
