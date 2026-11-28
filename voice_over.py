@@ -40,10 +40,37 @@ def _fish_request(url, method="GET", payload=None, timeout=45):
     with urllib.request.urlopen(req, timeout=timeout) as response:
         return response.read(), response.headers.get("Content-Type", "")
 
+async def _edge_voice_library():
+    """Return the complete voice catalog exposed by the installed Edge TTS service."""
+    rows = await edge_tts.list_voices()
+    voices = []
+    for item in rows:
+        short = str(item.get("ShortName") or "").strip()
+        if not short:
+            continue
+        locale = str(item.get("Locale") or "")
+        friendly = str(item.get("FriendlyName") or short)
+        gender = str(item.get("Gender") or "")
+        voices.append({
+            "id": short,
+            "name": friendly[:120],
+            "author": "",
+            "description": "Edge TTS · " + locale + ((" · " + gender) if gender else ""),
+            "tags": [x for x in (locale, gender) if x]
+        })
+    return voices
+
 async def fish_voices(request):
     if not _fish_key():
-        _log("system", "INFO", "Fish Audio voice library requested; API key not configured")
-        return JSONResponse({"ok": True, "enabled": False, "voices": []})
+        try:
+            voices = await _edge_voice_library()
+            _log("system", "SUCCESS", f"Loaded complete Edge TTS voice library · {len(voices)} voices")
+            return JSONResponse({"ok": True, "enabled": False, "provider": "edge", "voices": voices,
+                                 "message": "Showing the complete free Edge TTS voice library."})
+        except Exception as exc:
+            _log("system", "ERROR", f"Edge TTS voice catalog failed: {type(exc).__name__}: {exc}")
+            return JSONResponse({"ok": False, "enabled": False, "provider": "edge", "voices": [],
+                                 "message": "Could not load the Edge TTS voice library."}, status_code=502)
     try:
         raw, _ = await asyncio.to_thread(_fish_request, FISH_API + "/model?page_size=100&page_number=1&sort_by=task_count")
         data = json.loads(raw.decode("utf-8"))
@@ -72,7 +99,14 @@ async def fish_voices(request):
         return JSONResponse({"ok": False, "enabled": True, "voices": [], "message": f"Fish Audio voice list failed (HTTP {exc.code})."}, status_code=502)
     except Exception as exc:
         _log("system", "ERROR", f"Fish Audio voice list: {type(exc).__name__}: {exc}")
-        return JSONResponse({"ok": False, "enabled": True, "voices": [], "message": "Could not load Fish Audio voices."}, status_code=502)
+        try:
+            voices = await _edge_voice_library()
+            return JSONResponse({"ok": True, "enabled": False, "provider": "edge", "voices": voices,
+                                 "message": "Fish Audio is unavailable; showing the complete Edge TTS library."})
+        except Exception as edge_exc:
+            _log("system", "ERROR", f"Edge TTS voice catalog failed: {type(edge_exc).__name__}: {edge_exc}")
+            return JSONResponse({"ok": False, "enabled": True, "voices": [],
+                                 "message": "Could not load voice libraries."}, status_code=502)
 
 def _log(user, status, message, elapsed=None):
     stamp = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
@@ -115,9 +149,14 @@ async def generate(request):
     if provider == "fish" and (not _fish_key() or not voice or len(voice) > 100):
         _log(user, "ERROR", "Generation rejected · Fish Audio unavailable or invalid voice selection")
         return JSONResponse({"ok": False, "message": "Fish Audio is not configured or the selected voice is invalid."}, status_code=400)
-    if provider == "edge" and voice not in VOICES:
-        _log(user, "ERROR", "Generation rejected · unsupported Edge TTS voice")
-        return JSONResponse({"ok": False, "message": "Choose a supported voice."}, status_code=400)
+    if provider == "edge":
+        try:
+            available = {str(v.get("ShortName") or "") for v in await edge_tts.list_voices()}
+        except Exception:
+            available = set(VOICES)
+        if voice not in available:
+            _log(user, "ERROR", "Generation rejected · unsupported Edge TTS voice")
+            return JSONResponse({"ok": False, "message": "Choose a supported voice."}, status_code=400)
     if rate not in {"-20%", "-10%", "0%", "+10%", "+20%"}:
         rate = "0%"
     now = time.monotonic()
