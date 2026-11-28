@@ -6,6 +6,7 @@ import tempfile
 import time
 from collections import deque
 import edge_tts
+from starlette.background import BackgroundTask
 from starlette.responses import FileResponse, JSONResponse
 
 log = logging.getLogger("voiceover")
@@ -53,7 +54,7 @@ async def generate(request):
         if not size:
             raise RuntimeError("TTS service returned an empty audio file.")
         _log(user, "SUCCESS", f"Audio generated · {size:,} bytes", elapsed)
-        return FileResponse(tmp, media_type="audio/mpeg", filename="syndicate-voiceover.mp3")
+        return FileResponse(tmp, media_type="audio/mpeg", filename="syndicate-voiceover.mp3", background=BackgroundTask(lambda: os.path.exists(tmp) and os.unlink(tmp)))
     except Exception as exc:
         elapsed = round((time.monotonic() - started) * 1000)
         log.exception("Voice-over generation failed")
