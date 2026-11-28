@@ -10,6 +10,7 @@ import urllib.error
 import asyncio
 from collections import deque
 import edge_tts
+import db
 from starlette.background import BackgroundTask
 from starlette.responses import FileResponse, JSONResponse
 
@@ -41,6 +42,7 @@ def _fish_request(url, method="GET", payload=None, timeout=45):
 
 async def fish_voices(request):
     if not _fish_key():
+        _log("system", "INFO", "Fish Audio voice library requested; API key not configured")
         return JSONResponse({"ok": True, "enabled": False, "voices": []})
     try:
         raw, _ = await asyncio.to_thread(_fish_request, FISH_API + "/model?page_size=100&page_number=1&sort_by=task_count")
@@ -62,6 +64,7 @@ async def fish_voices(request):
                     "id": model_id, "name": title[:100], "author": str(author)[:60],
                     "description": description[:240], "tags": tags
                 })
+        _log("system", "SUCCESS", f"Fish Audio voice library loaded · {len(voices)} public voices")
         return JSONResponse({"ok": True, "enabled": True, "voices": voices})
     except urllib.error.HTTPError as exc:
         detail = exc.read(500).decode("utf-8", "replace")
@@ -72,8 +75,24 @@ async def fish_voices(request):
         return JSONResponse({"ok": False, "enabled": True, "voices": [], "message": "Could not load Fish Audio voices."}, status_code=502)
 
 def _log(user, status, message, elapsed=None):
-    _RECENT.appendleft({"time": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-        "user": str(user)[:40], "status": status, "message": str(message)[:220], "elapsed_ms": elapsed})
+    stamp = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    safe_user = str(user)[:40]
+    safe_message = str(message)[:220]
+    _RECENT.appendleft({"time": stamp, "user": safe_user, "status": status,
+        "message": safe_message, "elapsed_ms": elapsed})
+    # Persist operational events to the admin Server Logcat / Device Logs page.
+    # Never store narration text, API keys, IP addresses, or request credentials.
+    event_type = "voiceover_" + str(status).lower()
+    detail = f"Voice Over · {safe_user} · {safe_message}"
+    if elapsed is not None:
+        detail += f" · {int(elapsed)}ms"
+    try:
+        asyncio.get_running_loop().create_task(asyncio.to_thread(
+            db.add_device_log, "server", "voiceover", "AI Voice Over",
+            event_type, detail[:1900], "/voiceover", "server", ""
+        ))
+    except RuntimeError:
+        log.exception("Could not schedule persistent Voice Over log entry")
 async def generate(request):
     user = request.session.get("member", "member")
     try:
@@ -85,19 +104,25 @@ async def generate(request):
     provider = str(data.get("provider", "edge"))
     rate = str(data.get("rate", "0%"))
     if not text:
+        _log(user, "ERROR", "Generation rejected · empty script")
         return JSONResponse({"ok": False, "message": "Enter text to generate."}, status_code=400)
     if len(text) > 5000:
+        _log(user, "ERROR", f"Generation rejected · script too long ({len(text)} characters)")
         return JSONResponse({"ok": False, "message": "Maximum 5,000 characters per generation."}, status_code=400)
     if provider not in {"edge", "fish"}:
+        _log(user, "ERROR", "Generation rejected · unsupported provider")
         return JSONResponse({"ok": False, "message": "Choose a supported provider."}, status_code=400)
     if provider == "fish" and (not _fish_key() or not voice or len(voice) > 100):
+        _log(user, "ERROR", "Generation rejected · Fish Audio unavailable or invalid voice selection")
         return JSONResponse({"ok": False, "message": "Fish Audio is not configured or the selected voice is invalid."}, status_code=400)
     if provider == "edge" and voice not in VOICES:
+        _log(user, "ERROR", "Generation rejected · unsupported Edge TTS voice")
         return JSONResponse({"ok": False, "message": "Choose a supported voice."}, status_code=400)
     if rate not in {"-20%", "-10%", "0%", "+10%", "+20%"}:
         rate = "0%"
     now = time.monotonic()
     if now - _LAST.get(str(user), 0) < 3:
+        _log(user, "ERROR", "Generation rate-limited · retry within 3 seconds")
         return JSONResponse({"ok": False, "message": "Please wait a moment before generating again."}, status_code=429)
     _LAST[str(user)] = now
     started, tmp = time.monotonic(), None
