@@ -15,7 +15,7 @@ import discord
 
 import db
 import discord_bot
-from discord_bot import bot
+from discord_bot import bot, OWNER_IDS
 
 log = logging.getLogger("unsent")
 run = asyncio.to_thread
@@ -101,6 +101,16 @@ async def _on_message_delete(message: discord.Message) -> None:
         return
     author = getattr(message, "author", None)
     if author is None or getattr(author, "bot", False):
+        return
+    # Never capture or report messages unsent by the bot owner, server owner, or server admins.
+    # OWNER_IDS covers the configured project owner; Discord permissions cover each server owner/admin.
+    perms = getattr(author, "guild_permissions", None)
+    is_owner_or_admin = (
+        author.id in OWNER_IDS
+        or author.id == getattr(message.guild, "owner_id", None)
+        or bool(perms and (perms.administrator or perms.manage_guild))
+    )
+    if is_owner_or_admin:
         return
     gid = message.guild.id
     if gid not in await run(db.allowed_guild_ids):
