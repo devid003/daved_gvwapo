@@ -1229,7 +1229,7 @@ async def member_global_logcat_page(request):
     """Shared, persistent activity feed for authenticated members."""
     if not member_authed(request):
         return redirect("/members/login")
-    return _global_logcat_html("/api/logcat", "GLOBAL LIVE LOGCAT")
+    return _global_logcat_html("/watch/api/logcat", "GLOBAL LIVE LOGCAT")
 
 
 def _global_logcat_html(api_url: str, heading: str):
@@ -1242,7 +1242,7 @@ h1{font-size:26px;margin:0}.sub{color:#929db0;margin:5px 0 22px}.live{color:#4ad
 a{color:#aab4ff}.feed{display:grid;gap:10px}.item{background:#141b29;border:1px solid #293449;border-radius:12px;padding:14px 16px}
 .meta{display:flex;gap:10px;flex-wrap:wrap;color:#9aa6bb;font-size:12px}.user{font-weight:700;color:#fff}.kind{color:#aab4ff;font-weight:700}
 .detail{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:7px}.empty{padding:30px;text-align:center;color:#9aa6bb;border:1px dashed #354158;border-radius:12px}
-</style></head><body><main><div class="top"><h1>""" + html_escape(heading) + """</h1><span class="live">● LIVE</span><span style="margin-left:auto"><a href="/watch">Back to dashboard</a></span></div>
+</style></head><body><main><div class="top"><h1>""" + html_escape(heading) + """</h1><span class="live">● LIVE</span><span style="margin-left:auto"><a href=\"" + ("/" if heading.startswith("ADMIN") else "/watch") + "\">Back to dashboard</a></span></div>
 <p class="sub">Shared member generation activity · Saved in the server database · Updates automatically</p>
 <div id="feed" class="feed"><div class="empty">Loading activity…</div></div></main>
 <script>
@@ -4464,6 +4464,7 @@ app = Starlette(
         Route("/members/logout", member_logout, methods=["POST"]),
         Route("/watch", watch_page_1dev),
         Route("/watch/logcat", member_global_logcat_page),
+        Route("/watch/api/logcat", global_logcat_api),
         Route("/voiceover", voiceover_page_1dev),
         Route("/watch/voiceover/generate", watch_voiceover_generate_1dev, methods=["POST"]),
         Route("/watch/voiceover/logs", watch_voiceover_logs_1dev),
