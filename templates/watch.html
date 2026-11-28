@@ -710,11 +710,12 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
  <div class="voice-grid">
   <div class="voice-card">
    <h1>AI Voice Over Studio</h1>
-   <p>Free, keyless text-to-speech for Filipino and English narration. Create an MP3 from your script.</p>
+   <p>Choose from Fish Audio community voices or use free Edge TTS fallback. Create an MP3 from your script.</p>
    <label for="voice-text">Your script</label>
    <textarea id="voice-text" maxlength="5000" placeholder="Type or paste your narration here..."></textarea>
    <div class="gen-count"><span id="voice-count">0 / 5,000 characters</span><span>MP3 output</span></div>
    <div class="voice-options">
+    <div><label for="voice-provider">Provider</label><select id="voice-provider"><option value="fish">Fish Audio · S2.1 Pro Free</option><option value="edge">Edge TTS · Free fallback</option></select></div>
     <div><label for="voice-choice">Voice</label><select id="voice-choice">
      <option value="fil-PH-BlessicaNeural">Filipino · Blessica (Female)</option><option value="fil-PH-AngeloNeural">Filipino · Angelo (Male)</option>
      <option value="en-US-AriaNeural">English · Aria (Female)</option><option value="en-US-GuyNeural">English · Guy (Male)</option>
@@ -1471,23 +1472,26 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
 <script>
 (function(){
  const input=document.getElementById('voice-text');if(!input)return;
- const count=document.getElementById('voice-count'),status=document.getElementById('voice-status'),go=document.getElementById('voice-generate'),audio=document.getElementById('voice-audio'),download=document.getElementById('voice-download'),logbox=document.getElementById('voice-log');
+ const count=document.getElementById('voice-count'),provider=document.getElementById('voice-provider'),choice=document.getElementById('voice-choice'),status=document.getElementById('voice-status'),go=document.getElementById('voice-generate'),audio=document.getElementById('voice-audio'),download=document.getElementById('voice-download'),logbox=document.getElementById('voice-log');
  let audioUrl=null;
  input.addEventListener('input',()=>count.textContent=input.value.length.toLocaleString()+' / 5,000 characters');
+ const edgeOptions=Array.from(choice.options).map(o=>({value:o.value,text:o.text}));
+ async function loadVoices(){try{const r=await fetch('/watch/voiceover/voices',{credentials:'same-origin'});const d=await r.json();if(d.enabled&&d.voices&&d.voices.length){choice.innerHTML=d.voices.map(v=>'<option value="'+esc(v.id)+'">'+esc(v.name)+(v.author?' · '+esc(v.author):'')+'</option>').join('');provider.value='fish';}else{provider.value='edge';status.textContent=d.message||'Fish Audio key not configured; using Edge TTS fallback.';}}catch(e){provider.value='edge';status.textContent='Could not load Fish Audio voices; Edge TTS fallback is available.';}}
  function esc(v){return String(v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
  async function refresh(){try{const r=await fetch('/watch/voiceover/logs',{credentials:'same-origin'});if(!r.ok)return;const d=await r.json();logbox.innerHTML=d.logs.length?d.logs.map(x=>'<p>'+esc(new Date(x.time).toLocaleTimeString())+' <b class="'+esc(x.status)+'">['+esc(x.status)+']</b> '+esc(x.user)+' · '+esc(x.message)+(x.elapsed_ms?' · '+x.elapsed_ms+'ms':'')+'</p>').join(''):'<p>No events yet.</p>';}catch(e){}}
+ provider.addEventListener('change',()=>{if(provider.value==='edge'){choice.innerHTML=edgeOptions.map(o=>'<option value="'+esc(o.value)+'">'+esc(o.text)+'</option>').join('');}else{loadVoices();}});
  go.addEventListener('click',async()=>{
   const script=input.value.trim();if(!script){status.textContent='Please enter your script.';return;}
   if(!document.getElementById('voice-consent').checked){status.textContent='Please confirm you have permission to use the submitted content.';return;}
   go.disabled=true;status.textContent='Generating audio…';audio.hidden=true;download.hidden=true;
   try{
-   const response=await fetch('/watch/voiceover/generate',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':'{{ csrf }}'},body:JSON.stringify({text:script,voice:document.getElementById('voice-choice').value,rate:document.getElementById('voice-rate').value})});
+   const response=await fetch('/watch/voiceover/generate',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':'{{ csrf }}'},body:JSON.stringify({text:script,provider:provider.value,voice:choice.value,rate:document.getElementById('voice-rate').value})});
    if(!response.ok){let msg='Voice generation failed.';try{const d=await response.json();msg=d.message||msg;}catch(e){}throw new Error(msg);}
    const blob=await response.blob();if(audioUrl)URL.revokeObjectURL(audioUrl);audioUrl=URL.createObjectURL(blob);audio.src=audioUrl;audio.hidden=false;download.href=audioUrl;download.hidden=false;status.textContent='Audio generated successfully.';
   }catch(e){status.textContent=e.message||'Unable to generate audio right now.';}
   finally{go.disabled=false;refresh();}
  });
- refresh();setInterval(refresh,5000);
+ loadVoices();refresh();setInterval(refresh,5000);
 })();
 </script>
 
