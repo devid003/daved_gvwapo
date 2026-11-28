@@ -1222,7 +1222,7 @@ async def global_logcat_page(request):
     """Shared, persistent activity feed for admins."""
     if not authed(request):
         return redirect("/login")
-    return _global_logcat_html("/api/logcat", "ADMIN GLOBAL LOGCAT")
+    return _global_logcat_html(("/" + ADMIN_PATH + "/api/logcat") if ADMIN_PATH else "/api/logcat", "ADMIN GLOBAL LOGCAT")
 
 
 async def member_global_logcat_page(request):
