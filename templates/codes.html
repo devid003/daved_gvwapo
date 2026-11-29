@@ -44,18 +44,34 @@
 </section>
 
 <section class="panel">
-  <div class="panel-head"><div><h2>Codes</h2><p>Unused codes can still be handed out. Used codes show who redeemed them.</p></div><span class="badge">{{ counts.total }}</span></div>
+  <div class="panel-head"><div><h2>$yndicate redeem panel</h2><p>Post a Discord panel with a single <b>Redeem code</b> button. Members tap it, paste their code, and get access.</p></div><span class="badge">Discord</span></div>
+  <div class="panel-body">
+    {% if rpanel_ch %}<p class="muted small" style="margin:0 0 12px">Panel is live in channel <code>{{ rpanel_ch }}</code>.</p>{% endif %}
+    <p class="muted small" style="margin:0 0 12px">Enable Developer Mode in Discord, then right-click the channel and choose Copy ID.</p>
+    <form method="post" action="/codes/panel" style="display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:end">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="guild_id" value="{{ gid }}">
+      <label class="field" style="margin:0">Channel ID<input type="text" name="channel" value="{{ rpanel_ch }}" placeholder="Where to post the Redeem panel" inputmode="numeric" required></label>
+      <button class="btn primary">{{ 'Move panel' if rpanel_ch else 'Post panel' }}</button>
+      {% if rpanel_ch %}<button class="btn" formaction="/codes/panel/remove">Remove</button>{% endif %}
+    </form>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><div><h2>Codes &amp; redeem history</h2><p>Unused codes can still be handed out. Used codes show who redeemed them, with their ID and the time.</p></div><span class="badge">{{ counts.total }}</span></div>
   <div class="panel-body">
     {% if codes %}
     <div style="overflow-x:auto">
       <table style="width:100%;border-collapse:collapse;font-size:14px">
-        <thead><tr style="text-align:left;color:var(--muted)"><th style="padding:8px">Note</th><th style="padding:8px">Status</th><th style="padding:8px">Used by</th><th style="padding:8px">Created</th><th style="padding:8px"></th></tr></thead>
+        <thead><tr style="text-align:left;color:var(--muted)"><th style="padding:8px">Note</th><th style="padding:8px">Status</th><th style="padding:8px">Redeemed by</th><th style="padding:8px">Redeemed at</th><th style="padding:8px">Created</th><th style="padding:8px"></th></tr></thead>
         <tbody>
         {% for c in codes %}
           <tr style="border-top:1px solid var(--line)">
             <td style="padding:8px">{{ c.label or '-' }}</td>
             <td style="padding:8px">{% if c.used_at %}<span class="badge off">Used</span>{% else %}<span class="badge live">Unused</span>{% endif %}</td>
-            <td style="padding:8px">{{ c.used_by_name or '-' }}</td>
+            <td style="padding:8px">{% if c.used_by_name %}{{ c.used_by_name }}{% if c.used_by_number %} <b>ID{{ '%04d' % c.used_by_number }}</b>{% endif %}{% else %}-{% endif %}</td>
+            <td style="padding:8px">{{ (c.used_at | local) or '-' }}</td>
             <td style="padding:8px">{{ c.created_at.strftime('%b %d, %Y') }}</td>
             <td style="padding:8px;text-align:right">
               <form method="post" action="/codes/delete" onsubmit="return confirm('Delete this code?')" style="display:inline">

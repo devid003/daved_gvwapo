@@ -258,11 +258,14 @@ def redeem_access_code_sync(code: str, uid: int, name: str, guild_id: int):
     norm = normalize_access_code(code)
     if len(norm) < 8:
         return (False, "Enter the full code the admin gave you (for example SYND-7K3P-9QXM-4T2R).")
-    if not db.redeem_access_code(_hash_code(norm), uid, name):
+    ch = _hash_code(norm)
+    if not db.redeem_access_code(ch, uid, name):
         return (False, "That code is invalid or was already used. Contact the admin to get your own code.")
     reg, _ = db.register_user(guild_id, uid, name)
     db.set_registration_status(reg.id, "approved")
-    return (True, "Unlocked! You now have access. Tap **Get prompt access** for the prompt panel, "
+    db.set_access_code_number(ch, reg.number)
+    tag = f"ID{reg.number:04d}"
+    return (True, f"Unlocked! You're **{name} {tag}**. Tap **Get prompt access** for the prompt panel, "
                   "or **Open tutorials** to watch on the website.")
 
 

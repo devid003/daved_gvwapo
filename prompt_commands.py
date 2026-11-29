@@ -126,6 +126,12 @@ async def _verify_reply(gid: int, user) -> dict:
                        "or **Open tutorials** to watch on the website."}
 
 
+async def _redeem_reply(gid: int, user) -> dict:
+    """Redeem button for an already-unlocked member (the access-code modal handles everyone else)."""
+    return {"content": "Your access is already active. Tap **Get prompt access** for prompts, "
+                       "or **Open tutorials** to watch on the website."}
+
+
 class AccessCodeModal(discord.ui.Modal):
     """Pops up on Verify / Get prompt access. The member types the code the admin gave them."""
     def __init__(self, gid: int):
@@ -162,6 +168,7 @@ PANEL_BUTTONS = {
     "verify": ("Verify", discord.ButtonStyle.success, "**New here?** Tap **Verify** to check your device and get approved."),
     "register": ("Get prompt access", discord.ButtonStyle.primary, "**Want the prompts?** Tap **Get prompt access**."),
     "weblogin": ("Open tutorials", discord.ButtonStyle.secondary, "**Tutorials?** Tap **Open tutorials** to watch on the website."),
+    "redeem": ("Redeem code", discord.ButtonStyle.success, "**Have a code?** Tap **Redeem code** and paste the code the admin gave you."),
 }
 
 
@@ -175,6 +182,19 @@ def panel_message(guild_name: str, keys: list) -> tuple:
     for k in keys:
         label, style, _ = PANEL_BUTTONS[k]
         v.add_item(discord.ui.Button(label=label, style=style, custom_id=f"syn:{k}"))
+    return e, v
+
+
+def redeem_panel_message() -> tuple:
+    """The dedicated '$yndicate redeem' panel: one button that opens the access-code box."""
+    e = discord.Embed(
+        title="$yndicate redeem",
+        description=("Have an access code from the admin? Tap **Redeem code** and paste it in.\n\n"
+                     "Once it's accepted you can use the prompts and open the tutorials.\n\n"
+                     "No code yet? Contact the admin to get one. Only you can see the bot's answer."),
+        color=0x2747C7)
+    v = discord.ui.View(timeout=None)
+    v.add_item(discord.ui.Button(label="Redeem code", style=discord.ButtonStyle.success, custom_id="syn:redeem"))
     return e, v
 
 
@@ -197,15 +217,16 @@ async def on_interaction(interaction: discord.Interaction):
         await interaction.response.send_message("This bot isn't available in this server.", ephemeral=True)
         return
     which = cid[4:]
-    # Verify / Get prompt access are locked behind a one-time access code from the admin.
-    if which in ("verify", "register"):
+    # Verify / Get prompt access / Redeem are locked behind a one-time access code from the admin.
+    if which in ("verify", "register", "redeem"):
         approved = interaction.user.id in OWNER_IDS or await run(
             db.is_registered_approved, interaction.guild_id, interaction.user.id)
         if not approved:
             await interaction.response.send_modal(AccessCodeModal(interaction.guild_id))
             return
     await interaction.response.defer(ephemeral=True, thinking=True)
-    make = {"verify": _verify_reply, "register": _register_reply, "weblogin": _weblogin_reply}[which]
+    make = {"verify": _verify_reply, "register": _register_reply,
+            "weblogin": _weblogin_reply, "redeem": _redeem_reply}[which]
     try:
         reply = await make(interaction.guild_id, interaction.user)
     except Exception:

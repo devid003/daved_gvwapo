@@ -76,7 +76,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
         admin_paths = {
             "/", "/login", "/logout","/usage", "/usage.csv", "/servers/add", "/servers/remove",
                      "/tickets", "/tickets/save", "/tickets/ai/save", "/members/set",
-                     "/codes", "/codes/new", "/codes/delete",
+                     "/codes", "/codes/new", "/codes/delete", "/codes/panel", "/codes/panel/remove",
                      "/image/toggle", "/maintenance/toggle", "/uploads", "/antinuke",
                      "/antinuke/save", "/links", "/links/save", "/links/invites",
                      "/unsent", "/unsent/save", "/unsent/channel", "/status",
@@ -363,10 +363,12 @@ async def codes_page(request):
     gid = parse_id(request.query_params.get("guild_id")) or (servers[0].guild_id if servers else 0)
     codes = await run(db.list_access_codes, gid or None, 300)
     counts = await run(db.access_code_counts, gid or None)
+    rpanel_ch = await run(db.get_setting, f"rpanel_ch:{gid}", "") if gid else ""
     return templates.TemplateResponse(request=request, name="codes.html", context={
         "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
         "servers": servers, "gid": gid, "codes": codes, "counts": counts,
-        "new_code": request.session.pop("new_code", None), "nav_path": "/codes", "tz": TZ_LABEL,
+        "rpanel_ch": rpanel_ch, "new_code": request.session.pop("new_code", None),
+        "nav_path": "/codes", "tz": TZ_LABEL,
     })
 
 
@@ -392,6 +394,63 @@ async def codes_delete(request):
     if code_id:
         await run(db.delete_access_code, code_id)
         flash(request, "Code deleted.")
+    return redirect(f"/codes?guild_id={gid}" if gid else "/codes")
+
+
+async def _remove_redeem_panel(gid: int) -> None:
+    ref = await run(db.get_setting, f"rpanel_msg:{gid}", "")
+    if "|" in ref:
+        ch_id, _, msg_id = ref.partition("|")
+        try:
+            ch = discord_bot.bot.get_channel(int(ch_id))
+            if ch is not None:
+                msg = await ch.fetch_message(int(msg_id))
+                await msg.delete()
+        except Exception:
+            pass
+    await run(db.set_setting, f"rpanel_msg:{gid}", "")
+    await run(db.set_setting, f"rpanel_ch:{gid}", "")
+
+
+async def codes_panel_post(request):
+    """Post (or move) the '$yndicate redeem' panel to a channel."""
+    import discord
+    import prompt_commands
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    b = discord_bot.bot
+    if not b.is_ready():
+        flash(request, "The bot is not connected to Discord yet. Try again in a moment.")
+        return redirect(f"/codes?guild_id={gid}" if gid else "/codes")
+    cid = str(form.get("channel", "")).strip()
+    ch = b.get_channel(int(cid)) if cid.isdigit() else None
+    if ch is None or getattr(ch, "guild", None) is None or ch.guild.id not in await run(db.allowed_guild_ids):
+        flash(request, "Enter a valid channel ID from a server the bot is in.")
+        return redirect(f"/codes?guild_id={gid}" if gid else "/codes")
+    g = ch.guild
+    await _remove_redeem_panel(g.id)
+    e, v = prompt_commands.redeem_panel_message()
+    try:
+        msg = await ch.send(embed=e, view=v)
+    except (discord.Forbidden, discord.HTTPException):
+        flash(request, f"The bot can't post in #{ch.name}. Give it Send Messages and Embed Links there.")
+        return redirect(f"/codes?guild_id={g.id}")
+    await run(db.set_setting, f"rpanel_msg:{g.id}", f"{ch.id}|{msg.id}")
+    await run(db.set_setting, f"rpanel_ch:{g.id}", str(ch.id))
+    flash(request, f"Redeem panel posted in #{ch.name}.")
+    return redirect(f"/codes?guild_id={g.id}")
+
+
+async def codes_panel_remove(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    if gid:
+        await _remove_redeem_panel(gid)
+        flash(request, "Redeem panel removed.")
     return redirect(f"/codes?guild_id={gid}" if gid else "/codes")
 
 
@@ -4404,6 +4463,8 @@ app = Starlette(
         Route("/codes", codes_page),
         Route("/codes/new", codes_new, methods=["POST"]),
         Route("/codes/delete", codes_delete, methods=["POST"]),
+        Route("/codes/panel", codes_panel_post, methods=["POST"]),
+        Route("/codes/panel/remove", codes_panel_remove, methods=["POST"]),
         Route("/members/set", members_set, methods=["POST"]),
         Route("/image/toggle", image_toggle, methods=["POST"]),
         Route("/maintenance/toggle", maintenance_toggle, methods=["POST"]),

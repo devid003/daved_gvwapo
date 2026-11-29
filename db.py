@@ -202,6 +202,7 @@ class AccessCode(Base):
     guild_id: Mapped[int] = mapped_column(BigInteger, default=0)
     used_by_uid: Mapped[int] = mapped_column(BigInteger, default=0)
     used_by_name: Mapped[str] = mapped_column(String(120), default="")
+    used_by_number: Mapped[int] = mapped_column(Integer, default=0)
     used_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True, default=None)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
 
@@ -460,6 +461,20 @@ def migrate_video_thumb_column() -> None:
 
 
 migrate_video_thumb_column()
+
+
+def migrate_access_code_number_column() -> None:
+    from sqlalchemy import inspect, text
+    inspector = inspect(engine)
+    if "access_codes" not in inspector.get_table_names():
+        return
+    existing = {c["name"] for c in inspector.get_columns("access_codes")}
+    if "used_by_number" not in existing:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE access_codes ADD COLUMN used_by_number INTEGER NOT NULL DEFAULT 0"))
+
+
+migrate_access_code_number_column()
 
 
 # ---------- servers ----------
@@ -742,6 +757,14 @@ def redeem_access_code(code_hash: str, uid: int, name: str) -> bool:
         row.used_by_name = (name or "")[:120]
         row.used_at = utcnow()
         return True
+
+
+def set_access_code_number(code_hash: str, number: int) -> None:
+    """Record the member's ID number (e.g. 26 -> ID0026) on the redeemed code, for the history."""
+    with Session.begin() as s:
+        row = s.scalars(select(AccessCode).where(AccessCode.code_hash == code_hash)).first()
+        if row is not None:
+            row.used_by_number = int(number or 0)
 
 
 def list_access_codes(guild_id: int | None = None, limit: int = 300) -> list:
