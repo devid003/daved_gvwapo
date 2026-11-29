@@ -160,11 +160,20 @@ a{color:inherit}
 .fb-msg.err{color:#ff8a8a}
 .fb-msg:empty{display:none}
 /* ---------- tabs: Lessons / Create images ---------- */
-.views{border-bottom:1px solid var(--line);background:var(--bg)}
-.views-in{max-width:1320px;margin:0 auto;padding:0 22px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.views{position:fixed;z-index:260;left:0;top:0;bottom:0;width:min(290px,86vw);overflow-y:auto;border-right:1px solid var(--line);border-bottom:0;background:var(--panel);transform:translateX(-105%);visibility:hidden;transition:transform .28s ease,visibility .28s ease;box-shadow:0 20px 60px rgba(0,0,0,.4);padding:72px 12px 20px;overscroll-behavior:contain}
+.views.is-open{transform:translateX(0);visibility:visible}
+.views-in{max-width:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px;overflow:visible}
 .views-in::-webkit-scrollbar{display:none}
-.vt{position:relative;flex:0 0 auto;white-space:nowrap;height:48px;padding:0 14px;border:0;background:transparent;cursor:pointer;display:inline-flex;align-items:center;gap:8px;
+.vt{position:relative;flex:0 0 auto;white-space:normal;min-height:46px;height:auto;width:100%;padding:11px 14px;border:0;border-radius:11px;background:transparent;cursor:pointer;display:flex;align-items:center;gap:10px;text-align:left;
   font-weight:600;font-size:14.5px;color:var(--muted)}
+.views .vt[aria-selected="true"]{background:rgba(122,133,255,.13);color:var(--ink)}
+.views .vt[aria-selected="true"]::after{display:none}
+.views-backdrop{position:fixed;inset:0;z-index:250;background:rgba(3,7,16,.64);opacity:0;visibility:hidden;transition:opacity .24s ease,visibility .24s ease}
+.views-backdrop.is-open{opacity:1;visibility:visible}
+.views-toggle{width:42px;height:42px;flex:0 0 42px;display:grid;place-items:center;border:1px solid var(--line);border-radius:11px;background:var(--panel);color:var(--ink);cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.views-toggle svg{width:20px;height:20px}
+body.member-nav-open{overflow:hidden}
+@media(prefers-reduced-motion:reduce){.views,.views-backdrop{transition:none}}
 .vt:hover{color:var(--ink)}
 .vt[aria-selected="true"]{color:var(--ink)}
 .vt[aria-selected="true"]::after{content:"";position:absolute;left:10px;right:10px;bottom:-1px;height:2px;border-radius:2px;background:var(--brand2)}
@@ -611,6 +620,7 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
 <body oncontextmenu="return false">
 {% set vids = videos|reverse|list %}
 <header class="bar"><div class="bar-in">
+  <button class="views-toggle" id="member-views-toggle" type="button" aria-label="Open lessons navigation" aria-controls="member-views" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   <a class="brand" href="/"><span class="mark">{{ public_name[:1]|upper }}</span><b>{{ public_name }} <span class="sub">tutorials</span></b></a>
   <span class="grow"></span>
   <div class="me"><span class="av">{{ username[:1]|upper }}</span><span class="nm">{{ username }}</span><span class="live-meta"><span title="Local timezone">TIME <b id="member-clock">--:--:--</b></span><span title="Timezone">TZ <b id="member-timezone">Asia/Manila</b></span><span title="Same Discord bot gateway latency shown in the admin panel">BOT PING <b>{{ nav_bot_ping if nav_bot_ping is not none else 'Offline' }}{% if nav_bot_ping is not none %} ms{% endif %}</b></span></span></div>
@@ -619,7 +629,8 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
 {% set ig = imagine_member(username) if imagine_member is defined else {} %}
 {% set ae = autoedit_member(username) if autoedit_member is defined else {} %}
 {% if true %}
-<nav class="views" aria-label="Sections"><div class="views-in" role="tablist">
+<div class="views-backdrop" id="member-views-backdrop" hidden></div>
+<nav class="views" id="member-views" aria-label="Sections" aria-hidden="true"><div class="views-in" role="tablist">
   <a class="vt" href="/watch/prompts" style="text-decoration:none"><span aria-hidden="true">✦</span> Prompt Library</a>
   <button class="vt resources-tab" type="button" id="res-open" aria-haspopup="dialog" aria-controls="drawer">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>
@@ -637,6 +648,30 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
   {% if chat_ready() %}<button class="vt" type="button" role="tab" id="tab-chat" aria-selected="false" aria-controls="chat-view">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-11.6 7.8L4 21l1.7-5.3A8.4 8.4 0 1 1 21 11.5z"/></svg>Chat</button>{% endif %}
 </div></nav>
+<script>
+(function(){
+  var nav=document.getElementById('member-views');
+  var toggle=document.getElementById('member-views-toggle');
+  var backdrop=document.getElementById('member-views-backdrop');
+  if(!nav||!toggle||!backdrop)return;
+  function openNav(){
+    backdrop.hidden=false;
+    requestAnimationFrame(function(){nav.classList.add('is-open');backdrop.classList.add('is-open');});
+    nav.setAttribute('aria-hidden','false');toggle.setAttribute('aria-expanded','true');
+    toggle.setAttribute('aria-label','Close lessons navigation');document.body.classList.add('member-nav-open');
+  }
+  function closeNav(){
+    nav.classList.remove('is-open');backdrop.classList.remove('is-open');
+    nav.setAttribute('aria-hidden','true');toggle.setAttribute('aria-expanded','false');
+    toggle.setAttribute('aria-label','Open lessons navigation');document.body.classList.remove('member-nav-open');
+    window.setTimeout(function(){if(!backdrop.classList.contains('is-open'))backdrop.hidden=true;},280);
+  }
+  toggle.addEventListener('click',function(){nav.classList.contains('is-open')?closeNav():openNav();});
+  backdrop.addEventListener('click',closeNav);
+  nav.querySelectorAll('a,button').forEach(function(el){el.addEventListener('click',function(){if(el.tagName==='A'||el.getAttribute('role')==='tab')closeNav();});});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&nav.classList.contains('is-open'))closeNav();});
+})();
+</script>
 {% endif %}
 
 <div class="page lgal" id="lessons-view">
