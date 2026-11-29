@@ -11,6 +11,7 @@ import discord
 from discord import app_commands
 
 import db
+import discord_bot
 import security
 from discord_bot import bot, OWNER_IDS
 from prompts import render_txt
@@ -201,10 +202,10 @@ async def on_interaction(interaction: discord.Interaction):
         return
     if not cid.startswith("syn:") or cid[4:] not in PANEL_BUTTONS:
         return
-    if interaction.guild_id is None or interaction.guild_id not in await run(db.allowed_guild_ids):
-        await interaction.response.send_message("This bot isn't available in this server.", ephemeral=True)
-        return
     await interaction.response.defer(ephemeral=True, thinking=True)
+    if interaction.guild_id is None or interaction.guild_id not in discord_bot.ALLOWED_GUILDS_CACHE:
+        await interaction.followup.send("This bot isn't available in this server.", ephemeral=True)
+        return
     make = {"verify": _verify_reply, "register": _register_reply, "weblogin": _weblogin_reply}[cid[4:]]
     try:
         reply = await make(interaction.guild_id, interaction.user)
