@@ -112,20 +112,21 @@ async def _register_reply(gid: int, user) -> dict:
 
 
 async def _weblogin_reply(gid: int, user) -> dict:
-    """What /weblogin (or the panel button) answers."""
+    """What /weblogin (or the panel button) answers: a one-time signup code for the /join page."""
     if user.id not in OWNER_IDS and not await run(db.is_registered_approved, gid, user.id):
         return {"content": "Only members with prompt access can watch the tutorials. Get prompt access first."}
+    code = await run(security.new_web_signup_code_sync, user.id, str(user))
     if not security.PUBLIC_URL:
-        code = await run(security.new_web_signup_code_sync, user.id, str(user))
         return {"content": f"Your signup code: **{code}**. Use it on the website's /join page."}
-    tok = await run(security.new_web_login_token_sync, user.id, str(user))
     e = discord.Embed(
         title="Open the tutorials",
-        description=("Tap the button to open the tutorials. You'll be logged in right away, no password needed.\n\n"
+        description=("Your one-time signup code:\n\n"
+                     f"**{code}**\n\n"
+                     "Open the /join page, pick a username and password, and enter this code to unlock the tutorials.\n\n"
                      "Use the device you'll watch on: your account stays on that one device. "
-                     "The button works once, for 15 minutes. Don't share it."),
+                     "The code works once. Don't share it."),
         color=0x2747C7)
-    return {"embed": e, "view": _tap_view("Open tutorials", f"{security.PUBLIC_URL}/watch/go/{tok}")}
+    return {"embed": e, "view": _tap_view("Open /join", f"{security.PUBLIC_URL}/join")}
 
 
 async def _verify_reply(gid: int, user) -> dict:

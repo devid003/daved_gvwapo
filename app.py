@@ -3501,57 +3501,26 @@ async def reg_verify_submit(request):
 
 
 def _web_user_for_discord_sync(uid: int, dname: str) -> str:
-    """The website username for this Discord member; makes one (no password needed) the first time."""
+    """The website username for this Discord member if they already registered with a code; never auto-creates one."""
     u = db.get_web_user_by_discord(uid)
     if u is not None:
         return u.username
-    base = "".join(c for c in (dname or "").split("#")[0].split(" ID")[0].lower() if c.isalnum() or c in "_-.")[:24]
-    if len(base) < 3:
-        base = f"member{str(uid)[-4:]}"
-    for n in range(0, 60):
-        name = base if n == 0 else f"{base}{n + 1}"
-        if db.create_web_user(name, _hash_pw(secrets.token_urlsafe(24)), uid, dname):
-            return name
-    name = f"{base}{secrets.randbelow(10 ** 6)}"
-    db.create_web_user(name, _hash_pw(secrets.token_urlsafe(24)), uid, dname)
-    return name
+    return ""
 
 
 async def magic_login_page(request):
-    return templates.TemplateResponse(request=request, name="member_go.html", context={
-        "public_name": await run(db.get_setting, "site_title", "") or SITE_NAME, "flash": None,
-    }, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    # One-tap auto-login is disabled: everyone must register with a signup code on /join.
+    flash(request, "One-tap login is off. Tap Open tutorials in Discord for a signup code, then register here.")
+    return redirect("/join")
 
 
 async def magic_login_submit(request):
-    """One tap from /weblogin: log in on this device (device lock still applies)."""
+    """Disabled: one-tap auto-login is off. Everyone must register with a signup code on /join."""
     if not _same_site_json(request):
         return JSONResponse({"ok": False, "msg": "Bad request."}, status_code=400)
-    if _too_many("magic:" + _client_ip(request), limit=20):
-        return JSONResponse({"ok": False, "msg": "Too many tries. Wait a few minutes and try again."}, status_code=429)
-    got = await run(security.consume_web_login_token_sync, request.path_params.get("token", ""))
-    if not got:
-        return JSONResponse({"ok": False, "msg": "This login link has expired or was already used. "
-                                                 "Tap Open tutorials in Discord for a new one."})
-    uid, dname = got
-    username = await run(_web_user_for_discord_sync, uid, dname)
-    u = await run(db.get_web_user, username)
-    if u is None or not u.active:
-        return JSONResponse({"ok": False, "msg": "Your website account is turned off. Contact the server owner."})
-    why = await _member_access(username)
-    if why:
-        return JSONResponse({"ok": False, "msg": _ACCESS_MSG[why]})
-    new = None
-    gate = globals().get("_device_gate")
-    if gate is not None:
-        st, new = await gate(request, username, "login")
-        if st == "other":
-            return JSONResponse({"ok": False, "msg": _LOCKED_MSG})
-    request.session["member"] = username
-    resp = JSONResponse({"ok": True, "next": "/watch"}, headers={"Cache-Control": "no-store"})
-    if new:
-        _set_dev_cookie(resp, new)
-    return resp
+    return JSONResponse({"ok": False, "msg": "One-tap login is off. Tap Open tutorials in Discord to get a "
+                                             "signup code, then use it on the /join page to set your username "
+                                             "and password."}, headers={"Cache-Control": "no-store"})
 
 
 # ---------- verification panel (Security page) ----------
