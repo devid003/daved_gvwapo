@@ -1823,8 +1823,9 @@ class SecurityHeaders:
     """Browser security headers on every response: no framing, no sniffing, strict CSP."""
     CSP = ("default-src 'self'; img-src 'self' data: https: blob:; media-src 'self' blob:; "
            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
-           "script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src https://drive.google.com; frame-ancestors 'none'; "
-           "base-uri 'none'; form-action 'self'; object-src 'none'")
+           "script-src 'self' 'unsafe-inline'; connect-src 'self'; "
+           "frame-src https://drive.google.com https://drive.usercontent.google.com https://*.googleusercontent.com https://*.google.com https://*.gstatic.com; "
+           "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
 
     def __init__(self, app):
         self.app = app
