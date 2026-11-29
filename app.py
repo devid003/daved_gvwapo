@@ -84,7 +84,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
                      "/ip-locator/lookup", "/device-logs", "/api/device-logs",
                      "/api/android-logcat", "/android-logcat", "/security",
                      "/security/gate", "/security/log", "/security/approve-web",
-                     "/security/panel", "/security/panel/remove", "/security/decide",
+                     "/security/panel", "/security/panel/remove", "/security/reset", "/security/decide",
                      "/members", "/member", "/member/warn", "/member/unwarn",
                      "/member/export", "/name-history", "/daily", "/daily/save",
                      "/daily/send", "/api/overview/live", "/api/security/live", "/logcat", "/api/logcat",
@@ -3725,6 +3725,17 @@ async def security_panel_remove(request):
     return redirect("/security")
 
 
+async def security_reset(request):
+    """Reset all member records (ID numbers, names, prompt access) for one server back to the start."""
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    n = await run(db.reset_registrations, gid or None)
+    flash(request, f"Reset done. Cleared {n} member ID(s). Everyone must redeem a new code, and the next ID starts at ID0001.")
+    return redirect("/security")
+
+
 # ---------- prompt panel (Prompts page): niche buttons in a channel the owner picks ----------
 def prompt_panel_info() -> dict:
     """For the Prompts page: channels the bot can post in, and where the prompt panel is now."""
@@ -4495,6 +4506,7 @@ app = Starlette(
         Route("/security/approve-web", security_approve_web, methods=["POST"]),
         Route("/security/panel", security_panel_post, methods=["POST"]),
         Route("/security/panel/remove", security_panel_remove, methods=["POST"]),
+        Route("/security/reset", security_reset, methods=["POST"]),
         Route("/security/decide", security_decide, methods=["POST"]),
         Route("/security/verify", security_verify, methods=["POST"]),
         Route("/security/resend", security_resend, methods=["POST"]),

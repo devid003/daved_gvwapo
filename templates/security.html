@@ -135,6 +135,10 @@
         <input type="hidden" name="on" value="1"><button class="btn ok" {{ 'disabled' if not s.joined }}>Turn gate on</button>
         {% endif %}
       </form>
+      <form method="post" action="/security/reset" class="inline" style="align-self:flex-end" onsubmit="return confirm('Reset ALL member IDs and names back to the start? Everyone loses prompt access and must redeem a new code. The next ID starts at ID0001. This cannot be undone.')">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="guild_id" value="{{ s.id }}">
+        <button class="btn bad">Reset all IDs</button>
+      </form>
     </div>
   </div>
   {% else %}

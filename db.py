@@ -738,6 +738,20 @@ def is_registered_approved(guild_id: int, user_id: int) -> bool:
             Registration.status == "approved")) > 0
 
 
+def reset_registrations(guild_id: int | None = None) -> int:
+    """Delete all prompt registrations (ID numbers, names, approval) so numbering restarts at 1.
+    Returns how many were removed. Access codes and their history are left untouched."""
+    with Session.begin() as s:
+        q = select(func.count()).select_from(Registration)
+        d = delete(Registration)
+        if guild_id:
+            q = q.where(Registration.guild_id == guild_id)
+            d = d.where(Registration.guild_id == guild_id)
+        n = int(s.scalar(q) or 0)
+        s.execute(d)
+        return n
+
+
 # ---------- access codes (owner-generated unlock codes) ----------
 def add_access_code(code_hash: str, label: str, guild_id: int) -> int:
     with Session.begin() as s:
