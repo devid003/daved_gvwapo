@@ -39,9 +39,16 @@ body{margin:0;background:var(--paper);color:var(--ink);
 a{color:var(--accent)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
 
-/* ---------- shell ---------- */
-.shell{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}
-.side{background:var(--side);color:var(--side-ink);display:flex;flex-direction:column;padding:20px 14px;position:sticky;top:0;height:100vh;overflow:hidden}
+/* ---------- shell / hidden navigation drawer ---------- */
+.shell{display:block;min-height:100vh}
+.side{background:var(--side);color:var(--side-ink);display:flex;flex-direction:column;padding:20px 14px;position:fixed;z-index:301;inset:0 auto 0 0;width:min(280px,86vw);height:100dvh;overflow:hidden;transform:translateX(-105%);visibility:hidden;transition:transform .28s ease,visibility .28s ease;box-shadow:0 18px 55px rgba(0,0,0,.38)}
+.side.is-open{transform:translateX(0);visibility:visible}
+.side-overlay{position:fixed;inset:0;z-index:300;background:rgba(3,7,16,.62);opacity:0;visibility:hidden;transition:opacity .24s ease,visibility .24s ease}
+.side-overlay.is-open{opacity:1;visibility:visible}
+.side-toggle{position:fixed;left:14px;top:14px;z-index:299;width:44px;height:44px;display:grid;place-items:center;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);box-shadow:0 4px 18px rgba(0,0,0,.18);cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.side-toggle svg{width:21px;height:21px}
+body.nav-open{overflow:hidden}
+
 .brand{display:flex;align-items:center;gap:10px;color:var(--side-hi);text-decoration:none;font-weight:700;font-size:16px;padding:4px 8px 22px}
 .brand svg{flex:none}
 .nav{display:flex;flex:1 1 auto;flex-direction:column;gap:2px;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 4px 8px 0;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;scroll-behavior:smooth;scroll-padding-block:10px;scrollbar-width:none;-ms-overflow-style:none}
@@ -57,7 +64,7 @@ a{color:var(--accent)}
 .side-foot .sub{color:var(--side-ink);opacity:.75;margin:2px 0 12px 16px}
 .side-foot button{width:100%;background:transparent;border:1px solid rgba(255,255,255,.14);color:var(--side-ink);padding:7px;border-radius:var(--radius-sm);font:inherit;cursor:pointer}
 .side-foot button:hover{color:var(--side-hi);border-color:rgba(255,255,255,.3)}
-.main{padding:32px clamp(16px,4vw,44px) 60px;max-width:1180px;width:100%}
+.main{padding:76px clamp(16px,4vw,44px) 60px;max-width:none;width:100%}
 
 /* ---------- page header ---------- */
 .head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:22px}
@@ -126,18 +133,16 @@ td.actions .btn{margin-left:4px}
 
 /* ---------- mobile ---------- */
 @media (max-width:820px){
-  .shell{grid-template-columns:minmax(0,1fr)}
   .side,.main{min-width:0}
-  .side{position:static;height:auto;flex-direction:row;align-items:center;flex-wrap:wrap;padding:12px 14px 8px;gap:10px}
-  .brand{order:1;padding:0}
-  .side-foot{order:2;margin:0 0 0 auto;border:0;padding:0;display:flex;align-items:center;gap:10px}
-  .side-foot .who{max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;font-weight:500}
-  .side-foot .who .dot{margin-right:6px;vertical-align:middle}
-  .side-foot .sub{display:none}
-  .side-foot button{width:auto;padding:5px 12px}
-  .nav{order:3;width:100%;flex-direction:row;gap:4px;overflow-x:auto}
-  .nav a{white-space:nowrap;padding:7px 12px}
-  .main{padding-top:22px}
+  .side{flex-direction:column;align-items:stretch;flex-wrap:nowrap;padding:18px 14px;gap:10px}
+  .brand{order:1;padding:4px 8px 18px}
+  .side-foot{order:3;margin-top:auto;border-top:1px solid rgba(255,255,255,.08);padding:14px 8px 0;display:block}
+  .side-foot .who{max-width:none;white-space:normal;display:flex;font-weight:600}
+  .side-foot .sub{display:block}
+  .side-foot button{width:100%;padding:7px}
+  .nav{order:2;width:auto;flex:1;flex-direction:column;gap:2px;overflow-y:auto;overflow-x:hidden}
+  .nav a{white-space:normal;padding:9px 10px}
+  .main{padding:72px 14px 42px}
   .strip > div{border-right:0;border-bottom:1px solid var(--line)}
   th,td{padding:9px 12px}
 }
@@ -148,8 +153,12 @@ td.actions .btn{margin-left:4px}
 </head>
 <body>
 {% if request.session.get('auth') %}
+<button class="side-toggle" id="side-toggle" type="button" aria-label="Open navigation menu" aria-controls="admin-sidebar" aria-expanded="false">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+</button>
+<div class="side-overlay" id="side-overlay" hidden></div>
 <div class="shell">
-  <aside class="side">
+  <aside class="side" id="admin-sidebar" aria-hidden="true">
     <a class="brand" href="/">
       <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="#2747C7"/><path d="M7 17.5V8.5h4.2c3 0 4.8 1.7 4.8 4.5s-1.8 4.5-4.8 4.5H7z" fill="none" stroke="#fff" stroke-width="2"/><circle cx="19.5" cy="16.5" r="2" fill="#3CC48D"/></svg>
       Dabid Bots
@@ -191,6 +200,34 @@ td.actions .btn{margin-left:4px}
   {% block content %}{% endblock %}
   </main>
 </div>
+<script>
+(function(){
+  var side=document.getElementById('admin-sidebar');
+  var toggle=document.getElementById('side-toggle');
+  var overlay=document.getElementById('side-overlay');
+  if(!side||!toggle||!overlay)return;
+  function openMenu(){
+    overlay.hidden=false;
+    requestAnimationFrame(function(){side.classList.add('is-open');overlay.classList.add('is-open');});
+    document.body.classList.add('nav-open');
+    side.setAttribute('aria-hidden','false');
+    toggle.setAttribute('aria-expanded','true');
+    toggle.setAttribute('aria-label','Close navigation menu');
+  }
+  function closeMenu(){
+    side.classList.remove('is-open');overlay.classList.remove('is-open');
+    document.body.classList.remove('nav-open');
+    side.setAttribute('aria-hidden','true');
+    toggle.setAttribute('aria-expanded','false');
+    toggle.setAttribute('aria-label','Open navigation menu');
+    window.setTimeout(function(){if(!overlay.classList.contains('is-open'))overlay.hidden=true;},260);
+  }
+  toggle.addEventListener('click',function(){side.classList.contains('is-open')?closeMenu():openMenu();});
+  overlay.addEventListener('click',closeMenu);
+  side.querySelectorAll('a').forEach(function(a){a.addEventListener('click',closeMenu);});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&side.classList.contains('is-open'))closeMenu();});
+})();
+</script>
 {% else %}
 {% block public %}{% endblock %}
 {% endif %}
