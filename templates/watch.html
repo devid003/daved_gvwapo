@@ -571,19 +571,20 @@ body.v-create #lessons-view,body.v-auto #lessons-view,body.v-chat #lessons-view,
 #lessons-view .step .playing{display:none}
 #lessons-view .none{padding:30px 10px;color:var(--faint);text-align:center;display:none}
 /* Modal player */
-.lmodal{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:clamp(10px,3vw,34px)}
+.lmodal{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:clamp(10px,3vw,34px);padding-top:max(54px,calc(env(safe-area-inset-top) + 54px));overscroll-behavior:contain}
 .lmodal[hidden]{display:none}
-.lmodal-back{position:absolute;inset:0;background:rgba(5,8,14,.78);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}
-.lmodal-box{position:relative;z-index:1;width:100%;max-width:1040px;max-height:94vh;overflow:auto;background:var(--panel);border:1px solid var(--line2);border-radius:18px;box-shadow:0 40px 100px -30px rgba(0,0,0,.9);padding:clamp(14px,2vw,22px)}
-.lmodal-x{position:sticky;top:0;float:right;margin:0 0 -38px auto;z-index:10;display:grid;place-items:center;width:40px;height:40px;border-radius:10px;border:1px solid var(--line2);background:rgba(10,14,22,.96);color:var(--ink);font-size:24px;line-height:1;cursor:pointer;box-shadow:0 4px 18px rgba(0,0,0,.35)}
+.lmodal-back{position:absolute;inset:0;background:rgba(5,8,14,.82);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}
+.lmodal-box{position:relative;z-index:1;width:100%;max-width:1040px;max-height:calc(100dvh - 78px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;background:var(--panel);border:1px solid var(--line2);border-radius:18px;box-shadow:0 40px 100px -30px rgba(0,0,0,.9);padding:clamp(14px,2vw,22px)}
+.lmodal-x{position:fixed;top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));z-index:210;display:grid;place-items:center;width:46px;height:46px;min-width:46px;min-height:46px;border-radius:13px;border:1px solid rgba(255,255,255,.2);background:rgba(10,14,22,.98);color:#fff;font-size:27px;line-height:1;cursor:pointer;box-shadow:0 5px 22px rgba(0,0,0,.55);touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .lmodal-x:hover{background:var(--raise)}
+.lmodal-x:focus-visible{outline:3px solid #9a8cff;outline-offset:3px}
 .lmodal .stage{min-width:0}
 .lmodal .about{padding:18px 4px 0}
 .lmodal .count{display:inline-flex;padding:5px 11px;border-radius:999px;background:rgba(124,108,255,.14);border:1px solid rgba(124,108,255,.3);color:#b9b0ff;font-size:12px;font-weight:600}
 .lmodal .about h1{font-size:clamp(20px,2.4vw,27px);letter-spacing:-.02em;margin:10px 0}
 .lmodal .btn.go{background:linear-gradient(135deg,#7c6cff,#9a8cff) !important;border-color:transparent !important;color:#fff !important}
 body.lmodal-open{overflow:hidden}
-@media(max-width:600px){ #lessons-view.page{padding:16px 14px 44px !important}#lessons-view .rail{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:13px}.lsearch{width:100%;min-width:100%}.lmodal{padding:8px}.lmodal-box{max-height:96vh;border-radius:14px;padding:12px}}
+@media(max-width:600px){ #lessons-view.page{padding:16px 14px 44px !important}#lessons-view .rail{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:13px}.lsearch{width:100%;min-width:100%}.lmodal{align-items:flex-start;padding:0 8px 8px;padding-top:max(64px,calc(env(safe-area-inset-top) + 64px))}.lmodal-box{width:100%;max-height:calc(100dvh - 76px - env(safe-area-inset-top) - env(safe-area-inset-bottom));border-radius:14px;padding:12px}.lmodal-x{top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));width:48px;height:48px;min-width:48px;min-height:48px;border-radius:14px;font-size:29px}}
 </style>
 <style>
 /* Premium, lightweight click and navigation motion */
@@ -663,8 +664,8 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
   <p class="none" id="none">No lesson matches that search.</p>
   <div class="lmodal" id="player-modal" hidden>
     <div class="lmodal-back" data-close></div>
+    <button class="lmodal-x" type="button" data-close aria-label="Close lesson player" title="Close">&times;</button>
     <div class="lmodal-box" role="dialog" aria-modal="true" aria-label="Lesson player">
-      <button class="lmodal-x" type="button" data-close aria-label="Close">&times;</button>
       <main class="stage">
         <div class="frame" id="frame">
           <iframe id="vid" title="Tutorial video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="eager" referrerpolicy="strict-origin-when-cross-origin"></iframe>
