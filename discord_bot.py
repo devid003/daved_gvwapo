@@ -36,6 +36,11 @@ DAILY_LIMIT = int(os.getenv("DAILY_LIMIT_PER_USER", "0"))
 
 run = asyncio.to_thread
 
+# Short-lived access cache keeps database latency out of Discord's 3-second
+# interaction acknowledgement window. Refreshed in the background.
+ALLOWED_GUILDS_CACHE: set[int] = set()
+MEMBER_STATUS_CACHE: dict[int, str] = {}
+
 # Image generation ON/OFF switch (changed from the dashboard, saved in the database)
 IMAGE_STATE = {"enabled": os.getenv("IMAGE_ENABLED", "true").lower() not in ("0", "false", "no", "off")}
 DISABLED_MSG = "🔒 Image generation is temporarily disabled by the owner. Please try again later."
@@ -75,7 +80,7 @@ class LockedTree(app_commands.CommandTree):
     """Runs before every command: server must be allowed AND member approved."""
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        allowed = await run(db.allowed_guild_ids)
+        allowed = ALLOWED_GUILDS_CACHE
         if interaction.guild_id is None or interaction.guild_id not in allowed:
             await deny(interaction, "This bot is private and isn't available in this server.")
             return False
@@ -84,7 +89,7 @@ class LockedTree(app_commands.CommandTree):
         if uid in OWNER_IDS:
             return True
 
-        status = await run(db.member_status, uid)
+        status = MEMBER_STATUS_CACHE.get(uid)
         if status == "approved":
             return True
 
@@ -94,7 +99,9 @@ class LockedTree(app_commands.CommandTree):
             await deny(interaction, "Your access to this bot was declined by the owner.")
             return False
 
-        await run(db.request_access, uid, str(interaction.user), interaction.guild_id)
+        if status is None:
+            await run(db.request_access, uid, str(interaction.user), interaction.guild_id)
+            MEMBER_STATUS_CACHE[uid] = "pending"
         await log_use(interaction, cmd, "", "denied", 0, "awaiting approval")
         await deny(
             interaction,
@@ -122,8 +129,11 @@ class ImageBot(discord.Client):
         self.tree = LockedTree(self)
 
     async def setup_hook(self):
+        await refresh_access_cache()
         if not reconcile.is_running():
             reconcile.start()
+        if not access_cache_refresh.is_running():
+            access_cache_refresh.start()
         for fn in EXTRA_SETUP:
             fn()
 
@@ -143,9 +153,35 @@ bot = ImageBot()
 synced: set[int] = set()
 
 
+async def refresh_access_cache():
+    """Refresh access data outside the interaction hot path."""
+    global ALLOWED_GUILDS_CACHE, MEMBER_STATUS_CACHE
+    try:
+        allowed, statuses = await asyncio.gather(
+            run(db.allowed_guild_ids),
+            run(db.member_statuses),
+        )
+        ALLOWED_GUILDS_CACHE = set(allowed)
+        MEMBER_STATUS_CACHE = dict(statuses)
+    except Exception:
+        log.exception("Could not refresh Discord access cache")
+
+
+@tasks.loop(seconds=10)
+async def access_cache_refresh():
+    await refresh_access_cache()
+
+
+@access_cache_refresh.before_loop
+async def _wait_access_cache():
+    await bot.wait_until_ready()
+
+
 async def do_reconcile():
     """Leave servers that aren't approved; sync commands into approved ones."""
     allowed = await run(db.allowed_guild_ids)
+    ALLOWED_GUILDS_CACHE.clear()
+    ALLOWED_GUILDS_CACHE.update(allowed)
 
     for g in list(bot.guilds):
         if g.id not in allowed:
