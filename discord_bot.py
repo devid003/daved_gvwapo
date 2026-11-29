@@ -95,19 +95,19 @@ class LockedTree(app_commands.CommandTree):
 
         cmd = interaction.command.qualified_name if interaction.command else "?"
         if status == "denied":
-            await log_use(interaction, cmd, "", "denied", 0, "access denied")
             await deny(interaction, "Your access to this bot was declined by the owner.")
+            asyncio.create_task(log_use(interaction, cmd, "", "denied", 0, "access denied"))
             return False
 
         if status is None:
-            await run(db.request_access, uid, str(interaction.user), interaction.guild_id)
             MEMBER_STATUS_CACHE[uid] = "pending"
-        await log_use(interaction, cmd, "", "denied", 0, "awaiting approval")
+            asyncio.create_task(run(db.request_access, uid, str(interaction.user), interaction.guild_id))
         await deny(
             interaction,
             "🔒 You're not approved for image generation yet. "
             "Run **/register** and choose Image generation, then wait for the owner to approve you.",
         )
+        asyncio.create_task(log_use(interaction, cmd, "", "denied", 0, "awaiting approval"))
         return False
 
 
