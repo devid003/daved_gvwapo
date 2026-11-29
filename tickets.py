@@ -291,22 +291,19 @@ def _is_staff(user):
 
 
 async def _close_ticket(interaction: discord.Interaction):
+    # Acknowledge before the database lookup so slow DB connections cannot
+    # trigger Discord's "The application did not respond" message.
+    await interaction.response.defer(ephemeral=True, thinking=True)
     ch = interaction.channel
     t = await run(db.get_ticket, getattr(ch, "id", 0))
     if not t or t.status != "open":
-        await interaction.response.send_message("This isn't an open ticket channel.", ephemeral=True)
+        await interaction.followup.send("This isn't an open ticket channel.", ephemeral=True)
         return
     if not (_is_staff(interaction.user) or interaction.user.id == t.member_id):
-        await interaction.response.send_message("Only staff or the ticket owner can close this.", ephemeral=True)
+        await interaction.followup.send("Only staff or the ticket owner can close this.", ephemeral=True)
         return
     await run(db.close_ticket, ch.id)
-    await interaction.response.send_message("\U0001f512 Closing this ticket in 10 seconds\u2026")
-    try:
-        await asyncio.sleep(10)
-        await ch.delete(reason="Ticket closed")
-    except discord.HTTPException:
-        pass
-
+    await interaction.followup.send("🔒 Closing this ticket in 10 seconds…", ephemeral=True)
 
 # ------------------------- AI follow-ups inside open tickets -------------------------
 async def _on_message(message: discord.Message):
