@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Access Codes{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Access codes</h1><p>Give one code to one person. They enter it on <b>Verify</b> or <b>Get prompt access</b> in Discord to unlock the prompts and tutorials.</p></div></div>
+{% if flash %}<div class="flash" role="status">{{ flash }}</div>{% endif %}
+
+{% if new_code %}
+<section class="panel" style="border-color:#2747C7">
+  <div class="panel-body">
+    <p class="muted small" style="margin:0 0 8px">New code (shown once) &mdash; copy it and send it to the person:</p>
+    <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">
+      <code id="newcode" style="font-size:20px;letter-spacing:.06em;padding:10px 14px;background:var(--surface);border:1px solid var(--line);border-radius:10px">{{ new_code }}</code>
+      <button class="btn" type="button" onclick="navigator.clipboard.writeText(document.getElementById('newcode').textContent);this.textContent='Copied'">Copy</button>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<div class="strip">
+  <div><div class="v">{{ counts.unused }}</div><div class="k">Unused codes</div></div>
+  <div><div class="v">{{ counts.used }}</div><div class="k">Used codes</div></div>
+  <div><div class="v">{{ counts.total }}</div><div class="k">All codes</div></div>
+</div>
+
+<section class="panel">
+  <div class="panel-head"><div><h2>Create a code</h2><p>Make a strong one-time code and hand it to one person.</p></div><span class="badge">New code</span></div>
+  <div class="panel-body">
+    {% if servers %}
+    <form method="get" action="/codes" class="row" style="gap:10px;margin:0 0 14px">
+      <label class="field" style="margin:0">Server
+        <select name="guild_id" onchange="this.form.submit()">
+          {% for s in servers %}<option value="{{ s.guild_id }}" {{ 'selected' if s.guild_id == gid }}>{{ s.name or s.guild_id }}</option>{% endfor %}
+        </select>
+      </label>
+    </form>
+    {% endif %}
+    <form method="post" action="/codes/new" style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:end">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="guild_id" value="{{ gid }}">
+      <label class="field" style="margin:0">Who is this code for? (optional note)<input type="text" name="label" maxlength="80" placeholder="e.g. Juan DC / paid Nov 30"></label>
+      <button class="btn primary">Generate code</button>
+    </form>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><div><h2>Codes</h2><p>Unused codes can still be handed out. Used codes show who redeemed them.</p></div><span class="badge">{{ counts.total }}</span></div>
+  <div class="panel-body">
+    {% if codes %}
+    <div style="overflow-x:auto">
+      <table style="width:100%;border-collapse:collapse;font-size:14px">
+        <thead><tr style="text-align:left;color:var(--muted)"><th style="padding:8px">Note</th><th style="padding:8px">Status</th><th style="padding:8px">Used by</th><th style="padding:8px">Created</th><th style="padding:8px"></th></tr></thead>
+        <tbody>
+        {% for c in codes %}
+          <tr style="border-top:1px solid var(--line)">
+            <td style="padding:8px">{{ c.label or '-' }}</td>
+            <td style="padding:8px">{% if c.used_at %}<span class="badge off">Used</span>{% else %}<span class="badge live">Unused</span>{% endif %}</td>
+            <td style="padding:8px">{{ c.used_by_name or '-' }}</td>
+            <td style="padding:8px">{{ c.created_at.strftime('%b %d, %Y') }}</td>
+            <td style="padding:8px;text-align:right">
+              <form method="post" action="/codes/delete" onsubmit="return confirm('Delete this code?')" style="display:inline">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="guild_id" value="{{ gid }}">
+                <input type="hidden" name="code_id" value="{{ c.id }}">
+                <button class="btn" style="padding:4px 10px">Delete</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted">No codes yet. Create one above and send it to the person.</p>
+    {% endif %}
+    <p class="muted small" style="margin:14px 0 0">The full code is shown only once, when you create it. Only its secure hash is stored, so it can't be shown again &mdash; if someone loses theirs, delete it and make a new one.</p>
+  </div>
+</section>
+{% endblock %}

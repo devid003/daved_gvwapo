@@ -76,6 +76,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
         admin_paths = {
             "/", "/login", "/logout","/usage", "/usage.csv", "/servers/add", "/servers/remove",
                      "/tickets", "/tickets/save", "/tickets/ai/save", "/members/set",
+                     "/codes", "/codes/new", "/codes/delete",
                      "/image/toggle", "/maintenance/toggle", "/uploads", "/antinuke",
                      "/antinuke/save", "/links", "/links/save", "/links/invites",
                      "/unsent", "/unsent/save", "/unsent/channel", "/status",
@@ -351,6 +352,47 @@ async def tickets_page(request):
         "servers": servers, "ticket_config": ticket_config,
         "ticket_counts": await run(db.ticket_stats), "nav_path": "/tickets",
     })
+
+
+# ---------- access codes (owner-issued unlock codes) ----------
+async def codes_page(request):
+    if not authed(request):
+        return redirect("/login")
+    data = await run(db.overview)
+    servers = data["servers"]
+    gid = parse_id(request.query_params.get("guild_id")) or (servers[0].guild_id if servers else 0)
+    codes = await run(db.list_access_codes, gid or None, 300)
+    counts = await run(db.access_code_counts, gid or None)
+    return templates.TemplateResponse(request=request, name="codes.html", context={
+        "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
+        "servers": servers, "gid": gid, "codes": codes, "counts": counts,
+        "new_code": request.session.pop("new_code", None), "nav_path": "/codes", "tz": TZ_LABEL,
+    })
+
+
+async def codes_new(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    label = str(form.get("label", "")).strip()[:80]
+    code = await run(security.new_access_code_sync, label, gid)
+    request.session["new_code"] = code
+    flash(request, "New access code created. Copy it now and send it to the person - it is shown only once.")
+    return redirect(f"/codes?guild_id={gid}" if gid else "/codes")
+
+
+async def codes_delete(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    raw = str(form.get("code_id", "")).strip()
+    code_id = int(raw) if raw.isdigit() else 0
+    if code_id:
+        await run(db.delete_access_code, code_id)
+        flash(request, "Code deleted.")
+    return redirect(f"/codes?guild_id={gid}" if gid else "/codes")
 
 
 async def usage(request):
@@ -4359,6 +4401,9 @@ app = Starlette(
         Route("/tickets", tickets_page),
         Route("/tickets/save", tickets_save, methods=["POST"]),
         Route("/tickets/ai/save", tickets_ai_save, methods=["POST"]),
+        Route("/codes", codes_page),
+        Route("/codes/new", codes_new, methods=["POST"]),
+        Route("/codes/delete", codes_delete, methods=["POST"]),
         Route("/members/set", members_set, methods=["POST"]),
         Route("/image/toggle", image_toggle, methods=["POST"]),
         Route("/maintenance/toggle", maintenance_toggle, methods=["POST"]),

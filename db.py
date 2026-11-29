@@ -193,6 +193,19 @@ class WebUser(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class AccessCode(Base):
+    """A strong, single-use code the owner generates and hands to one person to unlock prompts + tutorials."""
+    __tablename__ = "access_codes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    label: Mapped[str] = mapped_column(String(80), default="")
+    guild_id: Mapped[int] = mapped_column(BigInteger, default=0)
+    used_by_uid: Mapped[int] = mapped_column(BigInteger, default=0)
+    used_by_name: Mapped[str] = mapped_column(String(120), default="")
+    used_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True, default=None)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class Video(Base):
     """A tutorial video (Google Drive). Managed on the dashboard, no redeploy."""
     __tablename__ = "videos"
@@ -708,6 +721,52 @@ def is_registered_approved(guild_id: int, user_id: int) -> bool:
         return s.scalar(select(func.count()).select_from(Registration).where(
             Registration.guild_id == guild_id, Registration.user_id == user_id,
             Registration.status == "approved")) > 0
+
+
+# ---------- access codes (owner-generated unlock codes) ----------
+def add_access_code(code_hash: str, label: str, guild_id: int) -> int:
+    with Session.begin() as s:
+        row = AccessCode(code_hash=code_hash, label=(label or "")[:80], guild_id=guild_id or 0)
+        s.add(row)
+        s.flush()
+        return row.id
+
+
+def redeem_access_code(code_hash: str, uid: int, name: str) -> bool:
+    """Mark an unused code as used by this member. True only if it existed and was unused."""
+    with Session.begin() as s:
+        row = s.scalars(select(AccessCode).where(AccessCode.code_hash == code_hash)).first()
+        if row is None or row.used_at is not None:
+            return False
+        row.used_by_uid = uid
+        row.used_by_name = (name or "")[:120]
+        row.used_at = utcnow()
+        return True
+
+
+def list_access_codes(guild_id: int | None = None, limit: int = 300) -> list:
+    with Session() as s:
+        q = select(AccessCode)
+        if guild_id:
+            q = q.where(AccessCode.guild_id == guild_id)
+        return list(s.scalars(q.order_by(AccessCode.created_at.desc()).limit(limit)))
+
+
+def delete_access_code(code_id: int) -> None:
+    with Session.begin() as s:
+        row = s.get(AccessCode, code_id)
+        if row:
+            s.delete(row)
+
+
+def access_code_counts(guild_id: int | None = None) -> dict:
+    with Session() as s:
+        q = select(AccessCode)
+        if guild_id:
+            q = q.where(AccessCode.guild_id == guild_id)
+        rows = list(s.scalars(q))
+        used = sum(1 for r in rows if r.used_at is not None)
+        return {"total": len(rows), "used": used, "unused": len(rows) - used}
 
 
 # ---------- prompt usage ----------

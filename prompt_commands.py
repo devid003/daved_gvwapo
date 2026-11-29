@@ -88,33 +88,24 @@ def _tap_view(label: str, url: str) -> discord.ui.View:
 
 
 async def _register_reply(gid: int, user) -> dict:
-    """What /register (or the panel button) answers. Returns kwargs for followup.send."""
-    if not await _is_cleared(gid, user.id):
-        return {"content": "You need to be a verified member first. Finish the server verification, then try again."}
-    reg, created = await run(db.register_user, gid, user.id, str(user))
-    num = f"ID{reg.number:04d}"
-    if reg.status == "approved":
-        return {"content": f"You already have prompt access as **{user} {num}**. Tap a niche on the prompt panel."}
-    if reg.status == "denied":
-        return {"content": "Your prompt access was declined. Contact the server owner."}
+    """Panel 'Get prompt access' for an already-unlocked member, or /register. Access is unlocked with an admin code."""
     if user.id in OWNER_IDS:
-        await run(db.set_registration_status, reg.id, "approved")
-        return {"content": f"You're the owner, so you're approved as **{user} {num}**."}
-    if not security.PUBLIC_URL:
-        return {"content": f"Registered for **prompts** as **{user} {num}**. The owner will approve you, then you can get prompts from the prompt panel."}
-    tok = await run(security.new_register_token_sync, reg.id)
-    e = discord.Embed(
-        title="Tap to verify",
-        description=(f"You're **{user} {num}**. Tap the button, check your device once, and you can use "
-                     "get prompts right away.\n\nThe link works for 24 hours and only for you. Don't share it."),
-        color=0x2747C7)
-    return {"embed": e, "view": _tap_view("Tap to verify", f"{security.PUBLIC_URL}/v/r/{tok}")}
+        reg, _created = await run(db.register_user, gid, user.id, str(user))
+        if reg.status != "approved":
+            await run(db.set_registration_status, reg.id, "approved")
+        return {"content": f"You're the owner, so you're approved as **{user} ID{reg.number:04d}**."}
+    if not await run(db.is_registered_approved, gid, user.id):
+        return {"content": "You need an access code to unlock the prompts. Tap **Get prompt access** on the welcome "
+                           "panel and enter the code the admin gave you. Contact the admin to get your code."}
+    reg, _created = await run(db.register_user, gid, user.id, str(user))
+    return {"content": f"You have prompt access as **{user} ID{reg.number:04d}**. Tap a niche on the prompt panel."}
 
 
 async def _weblogin_reply(gid: int, user) -> dict:
     """What /weblogin (or the panel button) answers: a one-time signup code for the /join page."""
     if user.id not in OWNER_IDS and not await run(db.is_registered_approved, gid, user.id):
-        return {"content": "Only members with prompt access can watch the tutorials. Get prompt access first."}
+        return {"content": "You need to unlock access first. Tap **Get prompt access** and enter the code the admin "
+                           "gave you, then tap **Open tutorials** again."}
     code = await run(security.new_web_signup_code_sync, user.id, str(user))
     if not security.PUBLIC_URL:
         return {"content": f"Your signup code: **{code}**. Use it on the website's /join page."}
@@ -130,27 +121,26 @@ async def _weblogin_reply(gid: int, user) -> dict:
 
 
 async def _verify_reply(gid: int, user) -> dict:
-    """Panel 'Verify' button: the same personal device-check link the DM has."""
-    if not await run(security.gate_on_sync, gid):
-        return {"content": "You don't need to verify in this server. Welcome!"}
-    pending = [j for j in await run(db.member_joins, gid, user.id) if j.status == "pending"]
-    if not pending:
-        if await _is_cleared(gid, user.id):
-            return {"content": "You're already verified. Welcome!"}
-        return {"content": "I can't find your join request. Leave and rejoin the server, or contact the owner."}
-    j = pending[-1]
-    if not security.PUBLIC_URL:
-        return {"content": "Check your DMs from the bot for your verification code."}
-    tok = await run(security._new_token_sync, j.id)
-    await run(db.set_setting, f"dm:{j.id}", "ok")
-    e = discord.Embed(
-        title="Verify your access",
-        description=("**1.** Tap **Verify now** below.\n"
-                     "**2.** Your 6-character code will appear on the page.\n"
-                     "**3.** Tap **Send code to owner** on that page. Done!\n\n"
-                     "This link works only for you. Don't share it."),
-        color=0x2747C7)
-    return {"embed": e, "view": _tap_view("Verify now", f"{security.PUBLIC_URL}/v/{tok}")}
+    """Panel 'Verify' button for an already-unlocked member (the access-code modal handles everyone else)."""
+    return {"content": "You're verified and unlocked. Tap **Get prompt access** for prompts, "
+                       "or **Open tutorials** to watch on the website."}
+
+
+class AccessCodeModal(discord.ui.Modal):
+    """Pops up on Verify / Get prompt access. The member types the code the admin gave them."""
+    def __init__(self, gid: int):
+        super().__init__(title="Enter your access code")
+        self.gid = gid
+        self.code = discord.ui.TextInput(
+            label="Access code", placeholder="e.g. SYND-7K3P-9QXM-4T2R",
+            min_length=4, max_length=40, required=True)
+        self.add_item(self.code)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        ok, msg = await run(security.redeem_access_code_sync, str(self.code.value),
+                            interaction.user.id, str(interaction.user), self.gid)
+        await interaction.followup.send(msg, ephemeral=True)
 
 
 @bot.tree.command(name="register", description="Get access to the prompt commands")
@@ -203,11 +193,19 @@ async def on_interaction(interaction: discord.Interaction):
         return
     if not cid.startswith("syn:") or cid[4:] not in PANEL_BUTTONS:
         return
-    await interaction.response.defer(ephemeral=True, thinking=True)
     if interaction.guild_id is None or interaction.guild_id not in discord_bot.ALLOWED_GUILDS_CACHE:
-        await interaction.followup.send("This bot isn't available in this server.", ephemeral=True)
+        await interaction.response.send_message("This bot isn't available in this server.", ephemeral=True)
         return
-    make = {"verify": _verify_reply, "register": _register_reply, "weblogin": _weblogin_reply}[cid[4:]]
+    which = cid[4:]
+    # Verify / Get prompt access are locked behind a one-time access code from the admin.
+    if which in ("verify", "register"):
+        approved = interaction.user.id in OWNER_IDS or await run(
+            db.is_registered_approved, interaction.guild_id, interaction.user.id)
+        if not approved:
+            await interaction.response.send_modal(AccessCodeModal(interaction.guild_id))
+            return
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    make = {"verify": _verify_reply, "register": _register_reply, "weblogin": _weblogin_reply}[which]
     try:
         reply = await make(interaction.guild_id, interaction.user)
     except Exception:

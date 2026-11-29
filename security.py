@@ -230,6 +230,42 @@ def consume_web_signup_code_sync(code: str):
     return (int(uid), name) if uid.isdigit() else None
 
 
+# ------------------------- access code (owner-issued unlock for prompts + tutorials) -------------------------
+# Ambiguous characters (0/O, 1/I/L) are left out so a code is easy to read and type.
+_ACCESS_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+
+def normalize_access_code(code: str) -> str:
+    """Accept the code however the person typed it (spaces, lowercase, missing dashes)."""
+    return "".join(ch for ch in (code or "").upper() if ch.isalnum())
+
+
+def new_access_code() -> str:
+    """A strong, readable code like SYND-7K3P-9QXM-4T2R (about 10^18 combinations)."""
+    groups = ["".join(secrets.choice(_ACCESS_ALPHABET) for _ in range(4)) for _ in range(3)]
+    return "SYND-" + "-".join(groups)
+
+
+def new_access_code_sync(label: str, guild_id: int) -> str:
+    """Create a code, store only its hash, and return the plain code once for the owner to copy."""
+    code = new_access_code()
+    db.add_access_code(_hash_code(normalize_access_code(code)), label, guild_id)
+    return code
+
+
+def redeem_access_code_sync(code: str, uid: int, name: str, guild_id: int):
+    """Redeem an unlock code: grant prompt access (approved) on this server. Returns (ok, message)."""
+    norm = normalize_access_code(code)
+    if len(norm) < 8:
+        return (False, "Enter the full code the admin gave you (for example SYND-7K3P-9QXM-4T2R).")
+    if not db.redeem_access_code(_hash_code(norm), uid, name):
+        return (False, "That code is invalid or was already used. Contact the admin to get your own code.")
+    reg, _ = db.register_user(guild_id, uid, name)
+    db.set_registration_status(reg.id, "approved")
+    return (True, "Unlocked! You now have access. Tap **Get prompt access** for the prompt panel, "
+                  "or **Open tutorials** to watch on the website.")
+
+
 # ------------------------- device check (web link) -------------------------
 PUBLIC_URL = (os.getenv("PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").rstrip("/")
 _TOKEN_TRIES: dict[str, int] = {}
