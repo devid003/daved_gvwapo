@@ -738,18 +738,18 @@ def is_registered_approved(guild_id: int, user_id: int) -> bool:
             Registration.status == "approved")) > 0
 
 
-def reset_registrations(guild_id: int | None = None) -> int:
+def reset_registrations(guild_id: int | None = None) -> list[int]:
     """Delete all prompt registrations (ID numbers, names, approval) so numbering restarts at 1.
-    Returns how many were removed. Access codes and their history are left untouched."""
+    Returns the Discord user IDs that were removed. Access codes and their history are left untouched."""
     with Session.begin() as s:
-        q = select(func.count()).select_from(Registration)
+        q = select(Registration.user_id)
         d = delete(Registration)
         if guild_id:
             q = q.where(Registration.guild_id == guild_id)
             d = d.where(Registration.guild_id == guild_id)
-        n = int(s.scalar(q) or 0)
+        uids = sorted({int(u) for u in s.scalars(q).all()})
         s.execute(d)
-        return n
+        return uids
 
 
 # ---------- access codes (owner-generated unlock codes) ----------

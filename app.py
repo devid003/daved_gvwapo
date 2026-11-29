@@ -3725,14 +3725,45 @@ async def security_panel_remove(request):
     return redirect("/security")
 
 
+async def _dm_reset_notice(gid: int, uids: list) -> None:
+    """DM each reset member that their prompt/tutorials/member access was cleared."""
+    import discord
+    b = discord_bot.bot
+    guild = b.get_guild(gid)
+    if guild is None:
+        return
+    e = discord.Embed(
+        title="Your access was reset",
+        description=(f"The admin reset member access on **{guild.name}**. Your access has been cleared "
+                     "- the prompts, the tutorials website, and your member access.\n\n"
+                     "To get back in, tap **Redeem code** in the server and enter a new code from the admin. "
+                     "Contact the admin to get your code."),
+        color=0x2747C7)
+    for uid in uids:
+        target = guild.get_member(int(uid))
+        try:
+            if target is None:
+                target = await b.fetch_user(int(uid))
+            await target.send(embed=e)
+        except (discord.Forbidden, discord.HTTPException, discord.NotFound):
+            pass
+        await asyncio.sleep(1.0)  # gentle throttle so Discord doesn't rate-limit the DMs
+
+
 async def security_reset(request):
     """Reset all member records (ID numbers, names, prompt access) for one server back to the start."""
     form, resp = await guarded_post(request)
     if resp:
         return resp
     gid = parse_id(form.get("guild_id")) or 0
-    n = await run(db.reset_registrations, gid or None)
-    flash(request, f"Reset done. Cleared {n} member ID(s). Everyone must redeem a new code, and the next ID starts at ID0001.")
+    uids = await run(db.reset_registrations, gid or None)
+    n = len(uids)
+    note = ""
+    if uids and gid and discord_bot.bot.is_ready():
+        asyncio.create_task(_dm_reset_notice(gid, uids))
+        note = f" Notifying {n} member(s) by DM."
+    flash(request, f"Reset done. Cleared {n} member ID(s). Everyone must redeem a new code, "
+                   f"and the next ID starts at ID0001.{note}")
     return redirect("/security")
 
 
