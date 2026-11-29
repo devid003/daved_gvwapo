@@ -482,6 +482,13 @@ def member_status(user_id: int) -> str | None:
         return m.status if m else None
 
 
+def member_statuses() -> dict[int, str]:
+    """Return the current access status for every registered bot member."""
+    with Session() as s:
+        rows = s.execute(select(Member.user_id, Member.status)).all()
+        return {int(user_id): status for user_id, status in rows}
+
+
 def request_access(user_id: int, username: str, guild_id: int | None) -> str:
     with Session.begin() as s:
         m = s.get(Member, user_id)
