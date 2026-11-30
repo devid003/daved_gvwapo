@@ -4310,11 +4310,19 @@ async def watch_feedback_send(request):
         return JSONResponse({"ok": False, "msg": "Type your feedback first."}, status_code=400)
     category = str(data.get("category", "")).strip()[:40]
     contact = str(data.get("contact", "")).strip()[:254]
+    discord_name = " ".join(str(data.get("discord_name", "")).split())[:100]
+    if not contact or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", contact):
+        return JSONResponse({"ok": False, "msg": "Enter a valid Gmail address."}, status_code=400)
+    if not contact.lower().endswith("@gmail.com"):
+        return JSONResponse({"ok": False, "msg": "Please use a Gmail address ending in @gmail.com."}, status_code=400)
+    if not discord_name:
+        return JSONResponse({"ok": False, "msg": "Enter your Discord name."}, status_code=400)
     try:
-        fid = await run(db.add_feedback, "web", username, msg, "", 0, category, contact, False)
-        subject = f"[Feedback] {category or 'General'} from {username}"
+        who = f"{username} | Discord: {discord_name}"
+        fid = await run(db.add_feedback, "web", who, msg, "", 0, category, contact, False)
+        subject = f"[Feedback] {category or 'General'} from {discord_name}"
         text = ("New feedback from the website\n\n"
-                f"From: {username}\nCategory: {category or '(none)'}\nReply-to: {contact or '(none given)'}\n\n{msg}")
+                f"Website account: {username}\nDiscord name: {discord_name}\nCategory: {category or '(none)'}\nReply-to Gmail: {contact}\n\n{msg}")
         ok, _err = await mailer.send_feedback_email(subject, text)
         if ok and fid:
             await run(db.mark_feedback_emailed, fid, True)
