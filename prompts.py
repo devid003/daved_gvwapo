@@ -26,7 +26,7 @@ PROMPT_NICHES = {
 
 BRAND = os.getenv("PROMPT_BRAND", os.getenv("SITE_NAME", "Syndicate"))
 OWNER = os.getenv("PROMPT_OWNER", "$SYNDICATE")
-CREATOR = os.getenv("PROMPT_CREATOR", "david_5522")
+CREATOR = os.getenv("PROMPT_CREATOR", "David_5522")
 WIDTH = 1200
 MARGIN = 70
 
