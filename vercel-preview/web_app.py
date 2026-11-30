@@ -136,6 +136,28 @@ async def home(request):
     )
 
 
+
+class VercelPathMiddleware:
+    """Restore the original URL path after Vercel rewrites it to /api."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            from urllib.parse import parse_qsl, urlencode
+
+            params = parse_qsl(scope.get("query_string", b"").decode("latin-1"), keep_blank_values=True)
+            forwarded_path = next((value for key, value in params if key == "__path"), None)
+            if forwarded_path is not None:
+                path = "/" + forwarded_path.lstrip("/") if forwarded_path else "/"
+                scope = dict(scope)
+                scope["path"] = path
+                scope["raw_path"] = path.encode("utf-8")
+                remaining = [(key, value) for key, value in params if key != "__path"]
+                scope["query_string"] = urlencode(remaining, doseq=True).encode("latin-1")
+        await self.app(scope, receive, send)
+
 app = Starlette(
     debug=False,
     routes=[
@@ -150,3 +172,4 @@ app = Starlette(
         https_only=True, max_age=60 * 60 * 12,
     )],
 )
+app = VercelPathMiddleware(app)
