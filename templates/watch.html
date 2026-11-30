@@ -787,12 +787,33 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
         <h1 style="margin:0 0 6px;font-size:clamp(24px,3vw,32px)">AI Video Generator</h1>
         <p style="margin:0;color:var(--muted)">Describe a scene and the AI makes a short video. Free beta &mdash; limited clips per month, 1&ndash;5 minutes each.</p>
       </div>
+      <style>
+        .aiv-ex{padding:6px 12px;border:1px solid var(--line2);border-radius:999px;background:var(--bg);color:var(--ink);font-size:12.5px;cursor:pointer;transition:border-color .15s,background .15s}
+        .aiv-ex:hover{border-color:var(--ink);background:var(--line)}
+      </style>
       <form id="aivideo-form" class="gen-ctl" style="position:static">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <label class="gl" for="aivideo-prompt">Describe your video</label>
-        <textarea id="aivideo-prompt" name="prompt" rows="3" maxlength="500" required placeholder="e.g. A young man walking down a neon Tokyo street at night, cinematic, realistic motion" style="display:block;width:100%;padding:12px;border:1px solid var(--line2);border-radius:12px;background:var(--bg);color:var(--ink);margin-bottom:14px;resize:vertical"></textarea>
+        <textarea id="aivideo-prompt" name="prompt" rows="3" maxlength="500" required placeholder="e.g. A young man walking down a neon Tokyo street at night, cinematic, realistic motion" style="display:block;width:100%;padding:12px;border:1px solid var(--line2);border-radius:12px;background:var(--bg);color:var(--ink);margin-bottom:10px;resize:vertical"></textarea>
+        <div id="aivideo-examples" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px">
+          <span style="color:var(--faint);font-size:12.5px;align-self:center">Try:</span>
+          <button type="button" class="aiv-ex" data-p="A young man in a white shirt walking down a neon-lit Tokyo street at night, rain-slick pavement, cinematic, realistic motion">Neon Tokyo walk</button>
+          <button type="button" class="aiv-ex" data-p="A golden retriever running through a sunny flower meadow in slow motion, warm light, shallow depth of field">Dog in a meadow</button>
+          <button type="button" class="aiv-ex" data-p="Close-up of hot coffee being poured into a white mug, steam rising, soft morning light, cinematic">Coffee pour</button>
+          <button type="button" class="aiv-ex" data-p="A red sports car driving along a coastal road at sunset, drone shot following behind, cinematic color grade">Sports car at sunset</button>
+          <button type="button" class="aiv-ex" data-p="A chef tossing vegetables in a flaming wok inside a busy restaurant kitchen, steam and sparks, handheld camera">Chef cooking</button>
+          <button type="button" class="aiv-ex" data-p="An eagle soaring over snow-capped mountains at golden hour, sweeping aerial view, ultra realistic">Eagle over mountains</button>
+        </div>
         <label class="gl" for="aivideo-negative">Avoid (optional)</label>
         <input id="aivideo-negative" name="negative" maxlength="500" placeholder="e.g. blurry, low quality, text, watermark" style="display:block;width:100%;padding:12px;border:1px solid var(--line2);border-radius:12px;background:var(--bg);color:var(--ink);margin-bottom:18px">
+        <div style="margin-bottom:18px;padding:14px;border:1px solid var(--line2);border-radius:12px;background:var(--bg)">
+          <label class="gl" for="aivideo-key">Your video API key</label>
+          <input id="aivideo-key" name="apikey" type="password" autocomplete="off" spellcheck="false" placeholder="{{ 'Saved on this browser - leave blank to reuse it' if aivideo_has_key else 'Paste your free Hugging Face token (hf_...)' }}" style="display:block;width:100%;padding:12px;border:1px solid var(--line2);border-radius:12px;background:var(--bg2,var(--bg));color:var(--ink)">
+          <label style="display:flex;align-items:center;gap:8px;margin-top:10px;color:var(--muted);font-size:13px;cursor:pointer">
+            <input type="checkbox" name="remember" value="1" {{ '' if aivideo_has_key else 'checked' }} style="width:auto;margin:0"> Remember this key on this browser
+          </label>
+          <p style="margin:10px 0 0;color:var(--faint);font-size:12.5px;line-height:1.5">AI video needs your own free <b>Hugging Face</b> token &mdash; make one at <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener" style="color:var(--ink)">huggingface.co/settings/tokens</a> and pick <b>Read</b>. Monid and Pollinations keys are for images/chat and can't make video. Each member uses their own free monthly credits.<span id="aivideo-forget-wrap" style="display:{{ 'inline' if aivideo_has_key else 'none' }}"> &middot; <a href="#" id="aivideo-forget" style="color:var(--faint)">Forget saved key</a></span></p>
+        </div>
         <button class="btn go gen-go" id="aivideo-submit" type="submit">Generate AI video</button>
         <p id="aivideo-status" class="gen-msg" role="status" aria-live="polite"></p>
         <div id="aivideo-progress" style="display:none;margin-top:18px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--bg)">
@@ -800,7 +821,7 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
         </div>
         <div id="aivideo-results" style="display:grid;gap:10px;margin-top:16px"></div>
       </form>
-      <p style="color:var(--faint);font-size:13px;margin-top:14px">AI video uses shared free credits, so it is slow (1&ndash;5 min) and capped per month. If it says credits are used up, try again next month.</p>
+      <p style="color:var(--faint);font-size:13px;margin-top:14px">AI video runs on your own key's free monthly credits, so it is slow (1&ndash;5 min) and capped per month. If it says your credits are used up, try again next month or use another token.</p>
     </div>
   </div>
 </section>
@@ -1489,6 +1510,15 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
   const note=document.getElementById('aivideo-progress-note');
   const csrf=()=>form.querySelector('[name=csrf]').value;
   const fmt=b=>b>=1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';
+  const keyField=document.getElementById('aivideo-key');
+  const rememberBox=form.querySelector('[name=remember]');
+  const forgetWrap=document.getElementById('aivideo-forget-wrap');
+  const forgetLink=document.getElementById('aivideo-forget');
+  const prompt=document.getElementById('aivideo-prompt');
+  document.querySelectorAll('#aivideo-examples .aiv-ex').forEach(b=>b.addEventListener('click',()=>{prompt.value=b.dataset.p;prompt.focus();}));
+  if(forgetLink){forgetLink.addEventListener('click',async(e)=>{e.preventDefault();
+    try{const r=await fetch('/watch/aivideo/forgetkey',{method:'POST',credentials:'same-origin',headers:{'X-CSRF-Token':csrf()}});const j=await r.json();
+      if(j.ok){if(forgetWrap)forgetWrap.style.display='none';if(keyField){keyField.placeholder='Paste your free Hugging Face token (hf_...)';}if(rememberBox)rememberBox.checked=true;}}catch(_){}});}
   let polling=false;
   form.addEventListener('submit',async(e)=>{
     e.preventDefault();
@@ -1500,6 +1530,7 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
       const res=await fetch('/watch/aivideo/create',{method:'POST',body:new FormData(form),credentials:'same-origin'});
       const started=await res.json();
       if(!started.ok){throw new Error(started.message||'Could not start.');}
+      if(keyField&&keyField.value&&rememberBox&&rememberBox.checked){keyField.value='';keyField.placeholder='Saved on this browser - leave blank to reuse it';if(forgetWrap)forgetWrap.style.display='inline';}
       btn.textContent='Generating...';polling=true;
       const jid=started.job_id, t0=Date.now();
       while(true){

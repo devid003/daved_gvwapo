@@ -1,9 +1,17 @@
-"""Free member AI Video (beta): text-to-video via Hugging Face Inference Providers (free monthly credits).
+"""Member AI Video (beta): text-to-video using each member's OWN free API key.
 
-Set these env vars on the host:
-  HF_TOKEN            - a free Hugging Face token with the "Inference Providers" permission (required)
-  HF_VIDEO_MODEL      - optional, defaults to Wan-AI/Wan2.2-TI2V-5B
-  HF_VIDEO_PROVIDER   - optional, defaults to "auto" (HF picks an available provider)
+Every member pastes their own free Hugging Face token (huggingface.co/settings/tokens,
+"Read" access is enough). That way each member uses their own free monthly Inference
+credits instead of one shared admin pool - exactly like the image generator, where
+members bring their own key and pay for their own usage.
+
+Note on keys: AI *video* only works with a Hugging Face token right now. Monid keys
+(chat / ChatGPT images) and Pollinations keys (images) do not generate video, so they
+are not accepted here - the error messages point members to a free Hugging Face token.
+
+Optional host env vars (for the admin, not required):
+  HF_VIDEO_MODEL      - defaults to Wan-AI/Wan2.2-TI2V-5B
+  HF_VIDEO_PROVIDER   - defaults to "auto" (Hugging Face picks an available provider)
 """
 import asyncio
 import hashlib
@@ -21,9 +29,13 @@ from starlette.routing import Route
 ROOT = Path(__file__).parent / "static" / "aivideo"
 MAX_STORAGE = 512 * 1024 * 1024          # 512 MB of finished clips per member
 MAX_PROMPT = 500
-HF_TOKEN = os.getenv("HF_TOKEN", "").strip()
 HF_VIDEO_MODEL = os.getenv("HF_VIDEO_MODEL", "Wan-AI/Wan2.2-TI2V-5B").strip() or "Wan-AI/Wan2.2-TI2V-5B"
 HF_VIDEO_PROVIDER = os.getenv("HF_VIDEO_PROVIDER", "auto").strip() or "auto"
+
+
+def _looks_like_key(key: str) -> bool:
+    """Lenient check: a Hugging Face token (or similar). Real rejection happens at call time."""
+    return bool(re.fullmatch(r"[A-Za-z0-9_\-]{20,200}", (key or "").strip()))
 
 
 def _user_dir(username: str) -> Path:
@@ -59,10 +71,10 @@ def _storage_used(folder: Path) -> int:
     return total
 
 
-def _generate(prompt: str, negative: str) -> bytes:
-    """Blocking call to Hugging Face Inference Providers. Returns raw MP4 bytes."""
+def _generate(prompt: str, negative: str, token: str) -> bytes:
+    """Blocking call to Hugging Face Inference Providers with the member's own token. Returns raw MP4 bytes."""
     from huggingface_hub import InferenceClient
-    client = InferenceClient(provider=HF_VIDEO_PROVIDER, token=HF_TOKEN, timeout=600)
+    client = InferenceClient(provider=HF_VIDEO_PROVIDER, token=token, timeout=600)
     kwargs = {"model": HF_VIDEO_MODEL}
     if negative:
         kwargs["negative_prompt"] = [negative]
@@ -71,18 +83,21 @@ def _generate(prompt: str, negative: str) -> bytes:
 
 def _friendly_error(exc: Exception) -> str:
     text = str(exc).lower()
-    if "401" in text or "403" in text or "authorization" in text or "token" in text:
-        return "The Hugging Face token is missing or invalid. Ask the admin to set a valid HF_TOKEN."
+    if "401" in text or "403" in text or "authorization" in text or "invalid" in text or "token" in text:
+        return ("Your key was not accepted for video. AI video needs a free Hugging Face token - "
+                "get one at huggingface.co/settings/tokens (Read access), then paste it here. "
+                "Monid and Pollinations keys do not work for video.")
     if "402" in text or "payment" in text or "credit" in text or "quota" in text or "insufficient" in text:
-        return "The free monthly video credits are used up. Try again next month, or the admin can add credits."
+        return ("Your free monthly video credits are used up for this key. Try again next month, "
+                "or use a different Hugging Face token.")
     if "429" in text or "rate" in text or "too many" in text:
-        return "The video service is busy (rate limited). Wait a few minutes and try again."
+        return "The video service is busy (rate limited) for your key. Wait a few minutes and try again."
     if "timeout" in text or "timed out" in text:
         return "The video took too long and timed out. Try a shorter, simpler prompt."
     return f"Video generation failed: {str(exc)[:200]}"
 
 
-def _run_job(job_id: str, folder: Path, prompt: str, negative: str):
+def _run_job(job_id: str, folder: Path, prompt: str, negative: str, token: str):
     started = time.time()
 
     def update(values):
@@ -95,8 +110,8 @@ def _run_job(job_id: str, folder: Path, prompt: str, negative: str):
 
     try:
         update({"stage": "generating", "percent": 5,
-                "message": "Generating your video on Hugging Face... this can take 1-5 minutes."})
-        data = _generate(prompt, negative)
+                "message": "Generating your video with your key... this can take 1-5 minutes."})
+        data = _generate(prompt, negative, token)
         if not isinstance(data, (bytes, bytearray)) or len(data) < 1000:
             raise RuntimeError("The video service returned no usable video.")
         name = f"vid_{uuid.uuid4().hex[:12]}.mp4"
@@ -119,9 +134,20 @@ async def create_video(request):
     supplied = str(form.get("csrf", ""))
     if not expected or not supplied or not hmac.compare_digest(expected, supplied):
         return JSONResponse({"ok": False, "message": "Session expired. Reload /watch and try again."}, status_code=400)
-    if not HF_TOKEN:
-        return JSONResponse({"ok": False, "message": "AI Video isn't set up yet - the admin needs to add a free "
-                                                     "Hugging Face token (HF_TOKEN) on the server."}, status_code=503)
+
+    typed = str(form.get("apikey", "")).strip()
+    remember = str(form.get("remember", "")).strip().lower() in ("1", "on", "true", "yes")
+    key = typed or request.session.get("aivideo_key", "")
+    if not key:
+        return JSONResponse({"ok": False, "message": "Paste your video API key first - a free Hugging Face token "
+                                                     "from huggingface.co/settings/tokens (Read access)."},
+                            status_code=400)
+    if not _looks_like_key(key):
+        return JSONResponse({"ok": False, "message": "That doesn't look like a valid key. Paste a free Hugging Face "
+                                                     "token (it starts with hf_)."}, status_code=400)
+    if typed and remember:
+        request.session["aivideo_key"] = key
+
     prompt = str(form.get("prompt", "")).strip()
     if len(prompt) < 3:
         return JSONResponse({"ok": False, "message": "Type what you want the video to show."}, status_code=400)
@@ -134,8 +160,20 @@ async def create_video(request):
     job_id = uuid.uuid4().hex
     _save_job(folder, job_id, {"done": False, "ok": True, "stage": "queued", "percent": 1,
                                "message": "Queued..."})
-    asyncio.create_task(asyncio.to_thread(_run_job, job_id, folder, prompt, negative))
+    asyncio.create_task(asyncio.to_thread(_run_job, job_id, folder, prompt, negative, key))
     return JSONResponse({"ok": True, "job_id": job_id, "message": "Generation started."})
+
+
+async def forget_key(request):
+    username = request.session.get("member")
+    if not username:
+        return JSONResponse({"ok": False}, status_code=401)
+    expected = request.session.get("csrf", "")
+    supplied = request.headers.get("x-csrf-token", "")
+    if not expected or not supplied or not hmac.compare_digest(expected, supplied):
+        return JSONResponse({"ok": False, "message": "Bad CSRF token."}, status_code=400)
+    request.session.pop("aivideo_key", None)
+    return JSONResponse({"ok": True, "has_key": False})
 
 
 async def job_status(request):
@@ -185,4 +223,5 @@ def routes():
         Route("/watch/aivideo/file/{filename}", get_video),
         Route("/watch/aivideo/status/{job_id}", job_status),
         Route("/watch/aivideo/delete/{filename}", delete_video, methods=["POST"]),
+        Route("/watch/aivideo/forgetkey", forget_key, methods=["POST"]),
     ]
