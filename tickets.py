@@ -70,6 +70,10 @@ def mod_role_id(gid):
     return _get_id("tkt_mod_role", gid)
 
 
+def mod_role2_id(gid):
+    return _get_id("tkt_mod_role2", gid)
+
+
 def staff_ch(gid):
     return _get_id("tkt_staff_ch", gid)
 
@@ -189,6 +193,10 @@ async def _open_ticket(interaction: discord.Interaction, topic: str, lang: str, 
     if mod_role:
         overwrites[mod_role] = discord.PermissionOverwrite(view_channel=True, send_messages=True,
                                                            read_message_history=True)
+    mod_role2 = guild.get_role(mod_role2_id(gid))
+    if mod_role2 and mod_role2 is not mod_role:
+        overwrites[mod_role2] = discord.PermissionOverwrite(view_channel=True, send_messages=True,
+                                                            read_message_history=True)
     name = f"{topic}-{member.name}"[:90]
     try:
         channel = await guild.create_text_channel(name, category=category, overwrites=overwrites,

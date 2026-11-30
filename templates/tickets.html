@@ -21,6 +21,7 @@
       <label class="field">YTA ticket category ID<input type="text" name="yta_category" value="{{ ticket_config.yta_cat }}" placeholder="Category for YTA tickets" required inputmode="numeric"></label>
       <label class="field">FBA ticket category ID<input type="text" name="fba_category" value="{{ ticket_config.fba_cat }}" placeholder="Category for FBA tickets" required inputmode="numeric"></label>
       <label class="field">Moderator role ID<input type="text" name="mod_role" value="{{ ticket_config.mod_role }}" placeholder="Role to notify" required inputmode="numeric"></label>
+      <label class="field">Second staff role ID (optional)<input type="text" name="mod_role2" value="{{ ticket_config.mod_role2 }}" placeholder="Another role that can see all tickets" inputmode="numeric"></label>
       <label class="field">Staff summary channel ID<input type="text" name="staff_channel" value="{{ ticket_config.staff_ch }}" placeholder="Where ticket summaries are sent" required inputmode="numeric"></label>
       <div style="grid-column:1/-1;display:flex;justify-content:flex-end"><button class="btn primary">Save ticket settings</button></div>
     </form>

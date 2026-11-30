@@ -355,6 +355,7 @@ async def tickets_page(request):
         "yta_cat": await run(db.get_setting, f"tkt_cat_yta:{gid}", "") if gid else "",
         "fba_cat": await run(db.get_setting, f"tkt_cat_fba:{gid}", "") if gid else "",
         "mod_role": await run(db.get_setting, f"tkt_mod_role:{gid}", "") if gid else "",
+        "mod_role2": await run(db.get_setting, f"tkt_mod_role2:{gid}", "") if gid else "",
         "staff_ch": await run(db.get_setting, f"tkt_staff_ch:{gid}", "") if gid else "",
         "ai_on": (await run(db.get_setting, f"tkt_ai_on:{gid}", "1") != "0") if gid else False,
         "ai_model": await run(db.get_setting, f"tkt_ai_model:{gid}", "") if gid else "",
@@ -709,6 +710,12 @@ async def tickets_save(request):
             flash(request, f"Invalid Discord ID for {field.replace('_', ' ')}.")
             return redirect("/tickets")
         values[key] = raw
+    # Optional second staff role: blank clears it, a value must be a valid role ID.
+    raw2 = str(form.get("mod_role2", "")).strip()
+    if raw2 and not (raw2.isdigit() and 15 <= len(raw2) <= 20):
+        flash(request, "Invalid Discord ID for the second staff role.")
+        return redirect("/tickets")
+    values["tkt_mod_role2"] = raw2
     ai_model = str(form.get("ai_model", "")).strip()[:100]
     ai_system = str(form.get("ai_system", "")).strip()[:490]
     ai_on = "1" if form.get("ai_on") else "0"
