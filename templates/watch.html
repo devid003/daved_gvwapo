@@ -780,6 +780,27 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
         <div id="autoclip-results" style="display:grid;gap:10px;margin-top:16px"></div>
       </form>
       <p style="color:var(--faint);font-size:13px;margin-top:14px">Free beta limits: maximum 10-minute source video, up to 1 GB storage per account.</p>
+
+      <hr style="border:none;border-top:1px solid var(--line);margin:40px 0">
+      <div style="margin-bottom:20px">
+        <p class="count">AI VIDEO</p>
+        <h1 style="margin:0 0 6px;font-size:clamp(24px,3vw,32px)">AI Video Generator</h1>
+        <p style="margin:0;color:var(--muted)">Describe a scene and the AI makes a short video. Free beta &mdash; limited clips per month, 1&ndash;5 minutes each.</p>
+      </div>
+      <form id="aivideo-form" class="gen-ctl" style="position:static">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="gl" for="aivideo-prompt">Describe your video</label>
+        <textarea id="aivideo-prompt" name="prompt" rows="3" maxlength="500" required placeholder="e.g. A young man walking down a neon Tokyo street at night, cinematic, realistic motion" style="display:block;width:100%;padding:12px;border:1px solid var(--line2);border-radius:12px;background:var(--bg);color:var(--ink);margin-bottom:14px;resize:vertical"></textarea>
+        <label class="gl" for="aivideo-negative">Avoid (optional)</label>
+        <input id="aivideo-negative" name="negative" maxlength="500" placeholder="e.g. blurry, low quality, text, watermark" style="display:block;width:100%;padding:12px;border:1px solid var(--line2);border-radius:12px;background:var(--bg);color:var(--ink);margin-bottom:18px">
+        <button class="btn go gen-go" id="aivideo-submit" type="submit">Generate AI video</button>
+        <p id="aivideo-status" class="gen-msg" role="status" aria-live="polite"></p>
+        <div id="aivideo-progress" style="display:none;margin-top:18px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--bg)">
+          <p id="aivideo-progress-note" style="margin:0;color:var(--muted);font-size:13px">Generating&hellip;</p><span class="spin" style="display:inline-block;margin-top:12px"></span>
+        </div>
+        <div id="aivideo-results" style="display:grid;gap:10px;margin-top:16px"></div>
+      </form>
+      <p style="color:var(--faint);font-size:13px;margin-top:14px">AI video uses shared free credits, so it is slow (1&ndash;5 min) and capped per month. If it says credits are used up, try again next month.</p>
     </div>
   </div>
 </section>
@@ -1453,6 +1474,56 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
   }catch(err){status.textContent=err.message||'Processing error.';setProgress(0,'Processing failed',status.textContent,true);}
   finally{btn.disabled=false;if(!results.children.length)btn.textContent='Find the best highlights · No watermark';}
  });
+})();
+</script>
+
+<script>
+/* AI Video generator: prompt -> HF free-credit text-to-video -> poll status -> show video. */
+(function(){
+  const form=document.getElementById('aivideo-form');
+  if(!form)return;
+  const btn=document.getElementById('aivideo-submit');
+  const status=document.getElementById('aivideo-status');
+  const results=document.getElementById('aivideo-results');
+  const progress=document.getElementById('aivideo-progress');
+  const note=document.getElementById('aivideo-progress-note');
+  const csrf=()=>form.querySelector('[name=csrf]').value;
+  const fmt=b=>b>=1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';
+  let polling=false;
+  form.addEventListener('submit',async(e)=>{
+    e.preventDefault();
+    if(polling)return;
+    results.innerHTML='';status.textContent='';
+    btn.disabled=true;btn.textContent='Starting...';
+    progress.style.display='block';note.textContent='Sending your prompt...';
+    try{
+      const res=await fetch('/watch/aivideo/create',{method:'POST',body:new FormData(form),credentials:'same-origin'});
+      const started=await res.json();
+      if(!started.ok){throw new Error(started.message||'Could not start.');}
+      btn.textContent='Generating...';polling=true;
+      const jid=started.job_id, t0=Date.now();
+      while(true){
+        await new Promise(r=>setTimeout(r,4000));
+        const check=await fetch('/watch/aivideo/status/'+encodeURIComponent(jid),{credentials:'same-origin',cache:'no-store'});
+        const job=await check.json();
+        const secs=Math.round((Date.now()-t0)/1000);
+        note.textContent=(job.message||'Generating...')+' ('+secs+'s)';
+        if(job.done){
+          if(!job.ok){throw new Error(job.message||'Generation failed.');}
+          const v=job.video;
+          const row=document.createElement('div');row.className='ac-result';
+          const info=document.createElement('span');info.textContent='AI video - '+fmt(v.size)+(job.took?(' - '+job.took+'s'):'');
+          const preview=document.createElement('video');preview.className='ac-preview';preview.src=v.url;preview.controls=true;preview.playsInline=true;preview.preload='metadata';
+          const link=document.createElement('a');link.href=v.url;link.download=v.name;link.textContent='Download MP4';
+          const del=document.createElement('button');del.type='button';del.className='ac-delete';del.textContent='Delete';
+          del.addEventListener('click',async()=>{await fetch('/watch/aivideo/delete/'+encodeURIComponent(v.name),{method:'POST',credentials:'same-origin',headers:{'X-CSRF-Token':csrf()}});row.remove();});
+          row.append(info,preview,link,del);results.appendChild(row);
+          status.textContent=job.message||'Done!';break;
+        }
+      }
+    }catch(err){status.textContent=err.message||'Error.';note.textContent=err.message||'Failed.';}
+    finally{polling=false;btn.disabled=false;btn.textContent='Generate AI video';if(results.children.length)progress.style.display='none';}
+  });
 })();
 </script>
 

@@ -45,6 +45,7 @@ import prompts as promptlib  # noqa: E402
 import daily_word  # noqa: E402  (motivation + Bible verse at 6 AM, 3 PM, 10 PM)
 import autoedit  # noqa: E402  (Auto edit: whole videos from a niche, for members the owner picks)
 import autoclip  # noqa: E402 (free watermark-free source video clipping)
+import aivideo  # noqa: E402 (free AI text-to-video via Hugging Face free credits)
 import voice_over  # noqa: E402 (free keyless voice-over studio)
 
 # Accept either POLLINATIONS_KEY or POLLINATIONS_TOKEN (render.yaml set TOKEN; the code reads KEY).
@@ -3604,6 +3605,42 @@ async def autoclip_delete_1dev(request):
     return resp
 
 
+async def aivideo_create_1dev(request):
+    ok, new = await _watch_device_ok(request)
+    if not ok:
+        return JSONResponse({"ok": False, "message": "Please sign in on your approved device."}, status_code=401)
+    resp = await aivideo.create_video(request)
+    _set_dev_cookie(resp, new)
+    return resp
+
+
+async def aivideo_file_1dev(request):
+    ok, new = await _watch_device_ok(request)
+    if not ok:
+        return JSONResponse({"ok": False}, status_code=401)
+    resp = await aivideo.get_video(request)
+    _set_dev_cookie(resp, new)
+    return resp
+
+
+async def aivideo_status_1dev(request):
+    ok, new = await _watch_device_ok(request)
+    if not ok:
+        return JSONResponse({"ok": False, "message": "Please sign in on your approved device."}, status_code=401)
+    resp = await aivideo.job_status(request)
+    _set_dev_cookie(resp, new)
+    return resp
+
+
+async def aivideo_delete_1dev(request):
+    ok, new = await _watch_device_ok(request)
+    if not ok:
+        return JSONResponse({"ok": False}, status_code=401)
+    resp = await aivideo.delete_video(request)
+    _set_dev_cookie(resp, new)
+    return resp
+
+
 async def watch_ping_1dev(request):
     ok, new = await _watch_device_ok(request)
     if not ok:
@@ -4853,6 +4890,10 @@ app = Starlette(
         Route("/watch/autoclip/file/{filename}", autoclip_file_1dev),
         Route("/watch/autoclip/status/{job_id}", autoclip_status_1dev),
         Route("/watch/autoclip/delete/{filename}", autoclip_delete_1dev, methods=["POST"]),
+        Route("/watch/aivideo/create", aivideo_create_1dev, methods=["POST"]),
+        Route("/watch/aivideo/file/{filename}", aivideo_file_1dev),
+        Route("/watch/aivideo/status/{job_id}", aivideo_status_1dev),
+        Route("/watch/aivideo/delete/{filename}", aivideo_delete_1dev, methods=["POST"]),
         Route("/videos/imagine", imagine_settings_save, methods=["POST"]),
         Route("/videos/chat", chat_settings_save, methods=["POST"]),
         Route("/watch/ping", watch_ping_1dev, methods=["POST"]),
