@@ -96,8 +96,9 @@ def _audio_activity(source: Path, duration: float) -> list:
     return [(s, e) for s, e in intervals if e - s >= 0.25]
 
 
-def _highlight_starts(source: Path, duration: float, clip_seconds: int) -> list:
-    """Rank windows using speech-like audio activity plus visual scene changes.
+def _highlight_starts(source: Path, duration: float, clip_seconds: int, max_clips: int = 3) -> list:
+    """Rank windows using speech-like audio activity plus visual scene changes, and return the
+    best up-to-max_clips non-overlapping start times.
 
     Lightweight, local heuristic: it is not an AI semantic/viral-moment classifier.
     """
@@ -131,27 +132,40 @@ def _highlight_starts(source: Path, duration: float, clip_seconds: int) -> list:
         start += step
 
     ranked = sorted(candidates, key=lambda item: (item[0], item[1], -item[2]), reverse=True)
-    chosen = []
-    for score, speech_ratio, start in ranked:
-        if speech_ratio < 0.12 and len(chosen) == 0 and len(ranked) > 1:
-            continue
-        if all(abs(start - picked) >= length * 0.75 for picked in chosen):
-            chosen.append(start)
-        if len(chosen) == 3:
-            break
+
+    def pick(min_speech: float) -> list:
+        out = []
+        for score, speech_ratio, start in ranked:
+            if speech_ratio < min_speech:
+                continue
+            # No overlap: keep each chosen clip at least a full clip-length from the others.
+            if all(abs(start - picked) >= length for picked in out):
+                out.append(start)
+            if len(out) >= max_clips:
+                break
+        return out
+
+    # Prefer windows with real speech; only fall back to quieter windows if there aren't enough.
+    chosen = pick(0.12)
+    if len(chosen) < max_clips:
+        for start in pick(0.0):
+            if all(abs(start - picked) >= length for picked in chosen):
+                chosen.append(start)
+            if len(chosen) >= max_clips:
+                break
     if not chosen:
         chosen = [max(0.0, (duration - length) / 2)]
     return sorted(chosen)
 
 
-def _process(source: Path, folder: Path, orientation: str, clip_seconds: int, progress=None) -> list:
+def _process(source: Path, folder: Path, orientation: str, clip_seconds: int, clip_count: int = 3, progress=None) -> list:
     duration = _duration(source)
     if duration <= 0 or duration > MAX_SOURCE_SECONDS:
         raise ValueError("Hanggang 10 minutes lang ang source video sa free beta.")
     width, height = (1080, 1920) if orientation == "portrait" else ((1080, 1080) if orientation == "square" else (1920, 1080))
     if progress:
-        progress({"stage": "scanning", "current": 0, "total": 3, "percent": 3})
-    starts = _highlight_starts(source, duration, clip_seconds)
+        progress({"stage": "scanning", "current": 0, "total": clip_count, "percent": 3})
+    starts = _highlight_starts(source, duration, clip_seconds, max_clips=clip_count)
     outputs = []
     total = len(starts)
     for index, start in enumerate(starts, 1):
@@ -209,7 +223,7 @@ def _process(source: Path, folder: Path, orientation: str, clip_seconds: int, pr
     return outputs
 
 
-def _run_job(job_id: str, source: Path, folder: Path, orientation: str, clip_seconds: int):
+def _run_job(job_id: str, source: Path, folder: Path, orientation: str, clip_seconds: int, clip_count: int = 3):
     try:
         def update(values):
             try:
@@ -219,7 +233,7 @@ def _run_job(job_id: str, source: Path, folder: Path, orientation: str, clip_sec
             except Exception:
                 pass
         update({"stage": "processing", "percent": 1})
-        clips = _process(source, folder, orientation, clip_seconds, progress=update)
+        clips = _process(source, folder, orientation, clip_seconds, clip_count, progress=update)
         update({"ok": True, "done": True, "stage": "done", "percent": 100,
                 "clips": clips,
                 "message": f"Tapos na! {len(clips)} clip(s) ang nagawa. Walang watermark."})
@@ -258,6 +272,11 @@ async def create_clips(request):
         clip_seconds = 30
     if clip_seconds not in (15, 30, 45, 60):
         clip_seconds = 30
+    try:
+        clip_count = int(form.get("clip_count", "3"))
+    except (TypeError, ValueError):
+        clip_count = 3
+    clip_count = max(1, min(10, clip_count))
     if _storage_used(_user_dir(username)) >= MAX_STORAGE:
         return JSONResponse({"ok": False, "message": "Naabot na ang 1 GB storage limit."}, status_code=507)
     folder = _user_dir(username)
@@ -280,7 +299,7 @@ async def create_clips(request):
         job_id = uuid.uuid4().hex
         _save_job(folder, job_id, {"done": False, "ok": True, "stage": "queued",
                                    "current": 0, "total": 0, "percent": 0})
-        asyncio.create_task(asyncio.to_thread(_run_job, job_id, source, folder, orientation, clip_seconds))
+        asyncio.create_task(asyncio.to_thread(_run_job, job_id, source, folder, orientation, clip_seconds, clip_count))
         return JSONResponse({"ok": True, "job_id": job_id, "message": "Upload complete. Processing started."})
     except ValueError as exc:
         source.unlink(missing_ok=True)

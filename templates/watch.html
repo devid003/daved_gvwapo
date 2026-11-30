@@ -766,7 +766,11 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
         <select id="autoclip-seconds" name="clip_seconds" style="width:100%;height:44px;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--bg);color:var(--ink);margin-bottom:18px">
           <option value="15">15 seconds</option><option value="30" selected>30 seconds</option><option value="45">45 seconds</option><option value="60">60 seconds</option>
         </select>
-        <button class="btn go gen-go" id="autoclip-submit" type="submit">Find 3 best highlights · 60 FPS · No watermark</button>
+        <label class="gl" for="autoclip-count">How many clips</label>
+        <select id="autoclip-count" name="clip_count" style="width:100%;height:44px;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--bg);color:var(--ink);margin-bottom:18px">
+          <option value="3" selected>3 clips</option><option value="5">5 clips</option><option value="8">8 clips</option><option value="10">10 clips</option>
+        </select>
+        <button class="btn go gen-go" id="autoclip-submit" type="submit">Find the best highlights · No watermark</button>
         <p id="autoclip-status" class="gen-msg" role="status" aria-live="polite"></p>
         <div id="autoclip-progress" style="display:none;margin-top:18px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--bg)">
           <div style="display:flex;justify-content:space-between;gap:12px"><b id="autoclip-progress-label">Preparing…</b><b id="autoclip-progress-percent">0%</b></div>
@@ -1447,7 +1451,7 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
     row.append(info,preview,link,del);results.appendChild(row);
    });
   }catch(err){status.textContent=err.message||'Processing error.';setProgress(0,'Processing failed',status.textContent,true);}
-  finally{btn.disabled=false;if(!results.children.length)btn.textContent='Find 3 best highlights · 60 FPS · No watermark';}
+  finally{btn.disabled=false;if(!results.children.length)btn.textContent='Find the best highlights · No watermark';}
  });
 })();
 </script>
