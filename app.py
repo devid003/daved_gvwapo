@@ -3318,6 +3318,13 @@ async def member_prompt_generate(request):
     rows = await run(db.list_prompts, key, True)
     index = next((i + 1 for i, row in enumerate(rows) if row.id == prompt.id), 1)
     await run(db.log_prompt, gid, uid, username, key, niche.label, prompt.id, prompt.text)
+    # Record the server-observed client IP with the authenticated member and prompt event.
+    # Do not store prompt contents in the device log; retain only the prompt identifier and niche.
+    platform, browser, device, ua = _login_device_details(request)
+    audit_detail = f"Discord ID: {uid or 'unlinked'} | Prompt ID: {prompt.id} | Niche: {niche.label}"
+    await run(db.add_device_log, platform, browser, device, "prompt_generate",
+              "Member: " + str(username)[:120] + " | " + audit_detail,
+              "/watch/prompts/generate", ua, _client_ip(request))
     try:
         import prompt_commands
         await prompt_commands.notify_website_prompt(gid, uid, username, niche.label, prompt.text)
