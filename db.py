@@ -295,6 +295,7 @@ class DeviceResetRequest(Base):
     discord_id: Mapped[int] = mapped_column(BigInteger, index=True, default=0)
     discord_name: Mapped[str] = mapped_column(String(200), default="")
     username: Mapped[str] = mapped_column(String(40), default="")        # matched website account, if any
+    reason: Mapped[str] = mapped_column(String(500), default="")
     status: Mapped[str] = mapped_column(String(16), default="pending")   # pending / code_sent / done
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
@@ -1170,7 +1171,7 @@ def device_locked(username: str) -> bool:
 
 
 # ---------- device-reset requests (Discord panel -> dashboard) ----------
-def add_device_reset_request(guild_id: int, discord_id: int, discord_name: str, username: str = "") -> int:
+def add_device_reset_request(guild_id: int, discord_id: int, discord_name: str, username: str = "", reason: str = "") -> int:
     """Create a pending request, or refresh the member's existing open one (no duplicates)."""
     with Session.begin() as s:
         r = s.scalars(select(DeviceResetRequest).where(DeviceResetRequest.discord_id == discord_id,
@@ -1178,7 +1179,7 @@ def add_device_reset_request(guild_id: int, discord_id: int, discord_name: str, 
         if r is None:
             r = DeviceResetRequest(guild_id=guild_id or 0, discord_id=discord_id,
                                    discord_name=(discord_name or "")[:200], username=(username or "")[:40],
-                                   status="pending", created_at=utcnow())
+                                   reason=" ".join((reason or "").split())[:500], status="pending", created_at=utcnow())
             s.add(r)
             s.flush()
         else:
@@ -1186,6 +1187,7 @@ def add_device_reset_request(guild_id: int, discord_id: int, discord_name: str, 
                 r.discord_name = discord_name[:200]
             if username:
                 r.username = username[:40]
+            r.reason = " ".join((reason or "").split())[:500]
             r.status = "pending"
             r.created_at = utcnow()
         return r.id
@@ -1890,3 +1892,17 @@ def list_android_logcat_entries(limit=300):
     with Session() as s:
         q = select(AndroidLogcatEntry).order_by(AndroidLogcatEntry.created_at.desc()).limit(max(1, min(1000, limit)))
         return list(s.scalars(q))
+
+ 
+def migrate_device_reset_reason_column() -> None:
+    from sqlalchemy import inspect, text
+    inspector = inspect(engine)
+    if "device_reset_requests" not in inspector.get_table_names():
+        return
+    existing = {c["name"] for c in inspector.get_columns("device_reset_requests")}
+    if "reason" not in existing:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE device_reset_requests ADD COLUMN reason VARCHAR(500) NOT NULL DEFAULT ''"))
+
+
+migrate_device_reset_reason_column()
