@@ -1,0 +1,41 @@
+name: Discord worker validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "bot_worker.py"
+      - "discord_bot.py"
+      - "app.py"
+      - "*.py"
+      - "requirements.txt"
+      - ".github/workflows/worker-check.yml"
+  push:
+    branches: [migration/separate-discord-worker, migration/web-only-scaffold]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Compile Python files
+        run: python -m compileall -q .
+      - name: Import worker without connecting to Discord
+        env:
+          DISCORD_TOKEN: validation-only
+          ADMIN_PASSWORD: validation-only
+          DATABASE_URL: sqlite:///validation.db
+        run: python -c "import bot_worker; print('worker imports successfully')"
+
+      - name: Import web-only app without loading Discord
+        env:
+          ADMIN_PASSWORD: validation-only
+          SECRET_KEY: validation-only
+          DATABASE_URL: sqlite:///validation.db
+        run: python -c "import sys, web_app; assert 'discord_bot' not in sys.modules; print('web-only app imports without Discord')"

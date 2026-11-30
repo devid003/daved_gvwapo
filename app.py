@@ -4477,18 +4477,24 @@ async def lifespan(app):
     saved = await run(db.get_setting, "image_enabled", "")
     if saved:
         discord_bot.IMAGE_STATE["enabled"] = saved == "1"
+    # Keep the legacy single-process Render behavior by default. Set
+    # RUN_DISCORD_BOT=false when the bot is hosted by the separate worker.
+    run_discord_bot = os.getenv("RUN_DISCORD_BOT", "true").strip().lower() not in ("0", "false", "no", "off")
     task = None
-    if discord_bot.TOKEN:
+    if run_discord_bot and discord_bot.TOKEN:
         task = asyncio.create_task(discord_bot.start_with_backoff(discord_bot.TOKEN))
         task.add_done_callback(lambda t: t.cancelled() or (t.exception() and log.error("Bot stopped: %r", t.exception())))
+    elif not run_discord_bot:
+        log.info("Discord bot startup is disabled in this web process; use bot_worker.py for the bot.")
     else:
         log.error("DISCORD_TOKEN is not set. The dashboard works but the bot is offline.")
     yield
-    try:
-        await asyncio.wait_for(botstatus.post_offline(), timeout=8)
-    except Exception:  # noqa: BLE001
-        pass
-    await discord_bot.bot.close()
+    if task is not None:
+        try:
+            await asyncio.wait_for(botstatus.post_offline(), timeout=8)
+        except Exception:  # noqa: BLE001
+            pass
+        await discord_bot.bot.close()
 
 
 app = Starlette(
