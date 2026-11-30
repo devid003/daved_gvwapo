@@ -257,16 +257,16 @@ def redeem_access_code_sync(code: str, uid: int, name: str, guild_id: int):
     """Redeem an unlock code: grant prompt access (approved) on this server. Returns (ok, message)."""
     norm = normalize_access_code(code)
     if len(norm) < 8:
-        return (False, "Enter the full code the admin gave you (for example SYND-7K3P-9QXM-4T2R).")
+        return (False, "Enter the full code the admin gave you (for example SYND-7K3P-9QXM-4T2R).", 0)
     ch = _hash_code(norm)
     if not db.redeem_access_code(ch, uid, name):
-        return (False, "That code is invalid or was already used. Contact the admin to get your own code.")
+        return (False, "That code is invalid or was already used. Contact the admin to get your own code.", 0)
     reg, _ = db.register_user(guild_id, uid, name)
     db.set_registration_status(reg.id, "approved")
     db.set_access_code_number(ch, reg.number)
     tag = f"ID{reg.number:04d}"
     return (True, f"Unlocked! You're **{name} {tag}**. Tap **Get prompt access** for the prompt panel, "
-                  "or **Open tutorials** to watch on the website.")
+                  "or **Open tutorials** to watch on the website.", reg.number)
 
 
 # ------------------------- device check (web link) -------------------------

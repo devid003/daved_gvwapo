@@ -144,8 +144,15 @@ class AccessCodeModal(discord.ui.Modal):
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
-        ok, msg = await run(security.redeem_access_code_sync, str(self.code.value),
-                            interaction.user.id, str(interaction.user), self.gid)
+        ok, msg, number = await run(security.redeem_access_code_sync, str(self.code.value),
+                                    interaction.user.id, str(interaction.user), self.gid)
+        if ok and number:
+            # Tag their server nickname as "Name ID0001", same as the old verify flow.
+            try:
+                await security.set_member_number_nick(
+                    self.gid, interaction.user.id, interaction.user.display_name, number)
+            except Exception:
+                log.exception("Could not set nickname after redeem for %s", interaction.user.id)
         await interaction.followup.send(msg, ephemeral=True)
 
 
