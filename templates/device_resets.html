@@ -39,7 +39,6 @@
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="guild_id" value="{{ gid }}">
       <label class="field" style="margin:0">Member's Discord User ID<input type="text" name="discord_id" placeholder="Right-click the member -> Copy ID" inputmode="numeric" pattern="[0-9]{15,22}" required></label>
-      <label class="field" style="margin:0;grid-column:1/-1">Reason for reset<textarea name="reason" placeholder="Explain why this member's device lock is being reset..." minlength="5" maxlength="500" required></textarea></label>
       <button class="btn primary" formaction="/device-resets/reset">Reset now</button>
       <button class="btn" formaction="/device-resets/send-code">Send code</button>
     </form>
@@ -60,6 +59,7 @@
           <span class="muted small">{{ r.when }}</span>
           <span class="badge" style="margin-left:auto">{{ {'pending':'Pending','code_sent':'Code sent','done':'Done'}.get(r.status, r.status) }}</span>
         </div>
+        <p class="muted small" style="margin:0 0 8px"><b>Member reason:</b> {{ r.reason or "No reason submitted." }}</p>
         <p class="muted small" style="margin:0 0 10px">
           {% if r.username %}Account: <b>{{ r.username }}</b> &mdash; {{ 'device is LOCKED' if r.locked else 'no device linked (already free)' }}{% else %}<b>No website account</b> is linked to this Discord ID yet.{% endif %}
         </p>
