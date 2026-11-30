@@ -108,7 +108,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
         }
         is_admin = request.session.get("auth") is True
         prompt_paths = path == "/prompts" or path.startswith("/prompts/") or path == "/api/prompts/live"
-        if maintenance_on and (prompt_paths or (not is_admin and path not in {"/login", "/health"} and not path.startswith("/static/"))):
+        if maintenance_on and (prompt_paths or (not is_admin and path not in admin_paths and path not in {"/login", "/health"} and not path.startswith("/static/"))):
             page = """<!doctype html><html lang="en"><meta charset="utf-8">
             <meta name="viewport" content="width=device-width,initial-scale=1">
             <title>OFFICIAL MAINTENANCE NOTICE</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1020;color:#eef3ff;font:16px/1.65 system-ui;padding:24px;box-sizing:border-box">
