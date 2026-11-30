@@ -257,6 +257,7 @@ class MemberDevice(Base):
     blocked: Mapped[int] = mapped_column(Integer, default=0)
     blocked_label: Mapped[str] = mapped_column(String(80), default="")
     blocked_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+    last_reset_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class LessonFeedback(Base):
@@ -1147,6 +1148,17 @@ def device_reset(username: str) -> None:
         d = s.scalars(select(MemberDevice).where(MemberDevice.username == username)).first()
         if d is not None:
             d.token_hash, d.label, d.blocked, d.blocked_label, d.blocked_at = "", "", 0, "", None
+            d.last_reset_at = utcnow()
+
+
+def device_reset_cooldown_seconds(username: str, interval_hours: int = 17) -> int:
+    """Seconds remaining before this account can be reset again."""
+    with Session() as s:
+        d = s.scalars(select(MemberDevice).where(MemberDevice.username == username)).first()
+        if d is None or d.last_reset_at is None:
+            return 0
+        elapsed = (utcnow() - d.last_reset_at).total_seconds()
+        return max(0, int(interval_hours * 3600 - elapsed))
 
 
 def device_map() -> dict:
@@ -1906,3 +1918,16 @@ def migrate_device_reset_reason_column() -> None:
 
 
 migrate_device_reset_reason_column()
+
+def migrate_member_device_reset_time_column() -> None:
+    from sqlalchemy import inspect, text
+    inspector = inspect(engine)
+    if "member_devices" not in inspector.get_table_names():
+        return
+    existing = {col["name"] for col in inspector.get_columns("member_devices")}
+    if "last_reset_at" not in existing:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE member_devices ADD COLUMN last_reset_at TIMESTAMP NULL"))
+
+
+migrate_member_device_reset_time_column()
