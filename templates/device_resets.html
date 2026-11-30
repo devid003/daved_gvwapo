@@ -39,6 +39,7 @@
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="guild_id" value="{{ gid }}">
       <label class="field" style="margin:0">Member's Discord User ID<input type="text" name="discord_id" placeholder="Right-click the member -> Copy ID" inputmode="numeric" pattern="[0-9]{15,22}" required></label>
+      <label class="field" style="margin:0;grid-column:1/-1">Reason for reset<textarea name="reason" placeholder="Explain why this member's device lock is being reset..." minlength="5" maxlength="500" required></textarea></label>
       <button class="btn primary" formaction="/device-resets/reset">Reset now</button>
       <button class="btn" formaction="/device-resets/send-code">Send code</button>
     </form>
