@@ -161,7 +161,7 @@ def _process(source: Path, folder: Path, orientation: str, clip_seconds: int, pr
         name = f"clip_{uuid.uuid4().hex[:12]}.mp4"
         target = folder / name
         vf = (f"scale={width}:{height}:force_original_aspect_ratio=increase,"
-              f"crop={width}:{height},fps=60,format=yuv420p")
+              f"crop={width}:{height},format=yuv420p")
         cmd = [FFMPEG, "-y", "-hide_banner", "-loglevel", "error",
                "-ss", f"{start:.3f}", "-i", str(source), "-t", f"{length:.3f}",
                "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
