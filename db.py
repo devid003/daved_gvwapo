@@ -1151,6 +1151,13 @@ def device_reset(username: str) -> None:
             d.last_reset_at = utcnow()
 
 
+def device_last_reset_at(username: str):
+    """Return the timestamp of the latest successful reset for this member."""
+    with Session() as s:
+        d = s.scalars(select(MemberDevice).where(MemberDevice.username == username)).first()
+        return d.last_reset_at if d is not None else None
+
+
 def device_reset_cooldown_seconds(username: str, interval_hours: int = 17) -> int:
     """Seconds remaining before this account can be reset again."""
     with Session() as s:
