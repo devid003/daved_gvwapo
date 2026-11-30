@@ -92,31 +92,9 @@ class _FeedbackModal(discord.ui.Modal):
             await run(db.mark_feedback_emailed, fid, True)
         elif not ok:
             log.warning("feedback email not sent: %s", err)
-        await _notify_owners(interaction, user, text, contact)
+        # Delivery is email only - no Discord DM copy. The dashboard keeps a silent backup.
         note = "Thanks! Your feedback was sent to the team."
-        if not ok and not mailer.configured():
-            note = "Thanks! Your feedback was saved for the team."
         await interaction.followup.send(note, ephemeral=True)
-
-
-async def _notify_owners(interaction, user, text: str, contact: str) -> None:
-    """DM the owner(s) the feedback right away, as a backup to email."""
-    guild_name = interaction.guild.name if interaction.guild else ""
-    e = discord.Embed(title="New feedback", color=COLOR,
-                      description=text[:3800])
-    e.set_author(name=BRAND)
-    e.add_field(name="From", value=f"{user} (`{user.id}`)", inline=False)
-    if guild_name:
-        e.add_field(name="Server", value=guild_name, inline=True)
-    if contact:
-        e.add_field(name="Reply-to", value=contact[:200], inline=True)
-    e.timestamp = discord.utils.utcnow()
-    for oid in OWNER_IDS:
-        try:
-            owner = bot.get_user(oid) or await bot.fetch_user(oid)
-            await owner.send(embed=e)
-        except (discord.Forbidden, discord.HTTPException, discord.NotFound):
-            pass
 
 
 # ------------------------- dispatch (from prompt_commands.on_interaction for "fbk:" ids) -------------------------
