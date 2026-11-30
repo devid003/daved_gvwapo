@@ -864,8 +864,10 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
       </select>
       <label class="gl" for="fb-msg" style="display:block;margin-bottom:6px">Your feedback</label>
       <textarea id="fb-msg" rows="4" maxlength="2000" required placeholder="Tell us what's on your mind..." style="display:block;width:100%;padding:12px;border:1px solid var(--line2);border-radius:12px;background:var(--bg);color:var(--ink);resize:vertical;margin-bottom:12px"></textarea>
-      <label class="gl" for="fb-contact" style="display:block;margin-bottom:6px">Your email (optional, for a reply)</label>
-      <input id="fb-contact" type="email" maxlength="254" placeholder="you@example.com" style="display:block;width:100%;padding:11px;border:1px solid var(--line2);border-radius:12px;background:var(--bg);color:var(--ink);margin-bottom:16px">
+      <label class="gl" for="fb-contact" style="display:block;margin-bottom:6px">Gmail address <span style="color:#ff8a8a">*</span></label>
+      <input id="fb-contact" type="email" maxlength="254" required placeholder="you@gmail.com" autocomplete="email" style="display:block;width:100%;padding:11px;border:1px solid var(--line2);border-radius:12px;background:var(--bg);color:var(--ink);margin-bottom:12px">
+      <label class="gl" for="fb-discord" style="display:block;margin-bottom:6px">Discord name <span style="color:#ff8a8a">*</span></label>
+      <input id="fb-discord" type="text" maxlength="100" required placeholder="Your Discord username / display name" style="display:block;width:100%;padding:11px;border:1px solid var(--line2);border-radius:12px;background:var(--bg);color:var(--ink);margin-bottom:16px">
       <button class="btn go" id="fb-send" type="submit" style="width:100%">Send feedback</button>
       <p id="fb-note" role="status" aria-live="polite" style="margin:12px 0 0;font-size:13px;color:var(--muted)"></p>
     </form>
@@ -876,7 +878,7 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
   var open=document.getElementById('fb-open'),modal=document.getElementById('fb-modal'),
       close=document.getElementById('fb-close'),form=document.getElementById('fb-form'),
       msg=document.getElementById('fb-msg'),cat=document.getElementById('fb-cat'),
-      contact=document.getElementById('fb-contact'),note=document.getElementById('fb-note'),
+      contact=document.getElementById('fb-contact'),discordName=document.getElementById('fb-discord'),note=document.getElementById('fb-note'),
       send=document.getElementById('fb-send');
   if(!open||!modal)return;
   function show(v){modal.style.display=v?'flex':'none';if(v){note.textContent='';setTimeout(function(){msg.focus();},30);}}
@@ -886,12 +888,14 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
   document.addEventListener('keydown',function(e){if(e.key==='Escape'&&modal.style.display!=='none')show(false);});
   form.addEventListener('submit',async function(e){
     e.preventDefault();
-    var text=msg.value.trim();
+    var text=msg.value.trim(),email=contact.value.trim(),discord=discordName.value.trim();
     if(text.length<3){note.textContent='Type your feedback first.';return;}
+    if(!contact.checkValidity()||!email){contact.reportValidity();return;}
+    if(!discord){discordName.focus();note.textContent='Enter your Discord name.';return;}
     send.disabled=true;note.textContent='Sending...';
     try{
       var r=await fetch('/watch/sendfeedback',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({message:text,category:cat.value,contact:contact.value.trim()})});
+        body:JSON.stringify({message:text,category:cat.value,contact:email,discord_name:discord})});
       var j=await r.json().catch(function(){return {};});
       if(!r.ok||!j.ok)throw new Error(j.msg||'Could not send. Try again.');
       note.textContent=j.msg||'Thanks! Your feedback was sent.';
