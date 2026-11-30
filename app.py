@@ -4501,6 +4501,9 @@ async def device_reset_now(request):
         return redirect(back)
     await run(db.device_reset, wu.username)
     await run(db.mark_device_requests_done, uid)
+    await run(db.add_device_log, "web", "", "", "device_reset",
+              f"Admin reset device lock for {wu.username} (Discord ID {uid})",
+              "device-resets", request.headers.get("user-agent", ""), _client_ip(request))
     note = ""
     b = discord_bot.bot
     if b.is_ready():

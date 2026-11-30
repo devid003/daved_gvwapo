@@ -79,13 +79,16 @@ def _check_code(gid: int, uid: int, typed: str) -> bool:
     return ok
 
 
-def _reset_device_sync(uid: int) -> tuple:
+def _reset_device_sync(uid: int, name: str = "") -> tuple:
     """Clear the one-device lock for the website account linked to this Discord user. (ok, username-or-reason)."""
     wu = db.get_web_user_by_discord(uid)
     if wu is None:
         return False, "no_account"
     db.device_reset(wu.username)
     db.mark_device_requests_done(uid)
+    db.add_device_log("discord", "", "", "device_reset",
+                      f"Device reset code redeemed - lock cleared for {wu.username} "
+                      f"(Discord {name or uid}, ID {uid})", "device-reset", "", "")
     return True, wu.username
 
 
@@ -122,7 +125,7 @@ class _CodeModal(discord.ui.Modal):
             await interaction.followup.send(
                 "That code is wrong or expired. Ask the admin to send you a new one.", ephemeral=True)
             return
-        done, info = await run(_reset_device_sync, interaction.user.id)
+        done, info = await run(_reset_device_sync, interaction.user.id, str(interaction.user))
         if done:
             await interaction.followup.send(
                 "Done! Your device lock was reset. You can now log in on your new device.", ephemeral=True)
