@@ -62,9 +62,9 @@ class _FeedbackModal(discord.ui.Modal):
             placeholder="Tell us what's working, what's not, or what you'd like to see.",
             min_length=3, max_length=2000, required=True)
         self.contact = discord.ui.TextInput(
-            label="Your email (optional, for a reply)",
+            label="Your Gmail address (required)",
             style=discord.TextStyle.short,
-            placeholder="you@example.com", required=False, max_length=254)
+            placeholder="you@gmail.com", required=True, max_length=254)
         self.add_item(self.message)
         self.add_item(self.contact)
 
@@ -74,6 +74,9 @@ class _FeedbackModal(discord.ui.Modal):
         gid = interaction.guild_id or 0
         text = str(self.message.value).strip()
         contact = str(self.contact.value).strip()
+        if not contact.lower().endswith("@gmail.com") or "@" not in contact or "." not in contact.rsplit("@", 1)[-1]:
+            await interaction.followup.send("Please enter a valid Gmail address ending in @gmail.com.", ephemeral=True)
+            return
         try:
             fid = await run(db.add_feedback, "discord", f"{user} ({user.id})", text,
                             str(user.id), gid, "", contact, False)
@@ -83,7 +86,7 @@ class _FeedbackModal(discord.ui.Modal):
         subject = f"[Feedback] Discord from {user}"
         guild_name = interaction.guild.name if interaction.guild else str(gid)
         body = (f"New feedback from Discord\n\n"
-                f"From: {user} (ID {user.id})\n"
+                f"Discord name: {user} (ID {user.id})\n"
                 f"Server: {guild_name}\n"
                 f"Reply-to: {contact or '(none given)'}\n\n"
                 f"{text}")
