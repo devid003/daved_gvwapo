@@ -532,6 +532,22 @@ body{background:#0b0b0c;color:#f5f5f5}
  .dot{width:52px;height:52px;flex-basis:52px}
 }
 
+
+/* OpusClip-inspired Auto Clip Studio skin */
+body.v-clip .ac-wrap{max-width:1180px;margin:30px auto;padding:clamp(20px,3vw,38px);background:linear-gradient(145deg,#171923,#10121a);border:1px solid #303344;border-radius:22px;box-shadow:0 24px 70px rgba(0,0,0,.32)}
+body.v-clip .ac-wrap h2{font-size:clamp(26px,3vw,36px);letter-spacing:-.04em;font-weight:800}
+body.v-clip .ac-wrap .ac-muted{font-size:14px;color:#a5a9ba}
+body.v-clip .ac-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+body.v-clip .ac-choice{min-height:58px;background:#11141e;border-color:#34384b;border-radius:14px}
+body.v-clip .ac-choice:has(input:checked){background:rgba(124,108,255,.14);border-color:#8a7cff;box-shadow:0 0 0 1px rgba(138,124,255,.16)}
+body.v-clip .ac-field input[type=file],body.v-clip .ac-field select{background:#0d1018;border-color:#34384b;border-radius:13px;min-height:48px}
+body.v-clip .ac-submit{min-height:54px;border-radius:14px;background:linear-gradient(100deg,#735cff,#9a69ff);font-size:15px;box-shadow:0 10px 28px rgba(115,92,255,.24)}
+body.v-clip .ac-progress,body.v-clip .ac-result{background:#11141e;border-color:#34384b;border-radius:14px}
+body.v-clip .ac-progress-fill{background:linear-gradient(90deg,#735cff,#b18aff)}
+.ac-owner{max-width:1180px;margin:24px auto 0;padding:22px 16px 30px;text-align:center;border-top:1px solid #303344;color:#85899a;font-size:13px;letter-spacing:.04em}
+.ac-owner strong{color:#e9e7ff;font-weight:750}
+@media(max-width:600px){body.v-clip .ac-wrap{margin:16px 12px;padding:18px}.ac-owner{margin:20px 12px 0}}
+
 </style>
 <link rel="stylesheet" href="/static/ui-refresh.css?v=7">
 
@@ -1483,5 +1499,6 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
 
 
 
+<footer class="ac-owner">Owner: <strong>David_5522</strong></footer>
 </body>
 </html>
