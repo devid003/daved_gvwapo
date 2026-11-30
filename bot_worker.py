@@ -49,6 +49,21 @@ async def main() -> None:
 
     await asyncio.to_thread(db.init)
     await asyncio.to_thread(db.seed_niches, promptlib.PROMPT_NICHES)
+
+    # Match app.py: explicitly configured guild IDs are approved on startup.
+    raw_guild_ids = (
+        os.getenv("ALLOWED_GUILD_IDS", "")
+        + ","
+        + os.getenv("APPROVED_SERVER_IDS", "")
+    )
+    guild_ids = {
+        int(value)
+        for value in (part.strip() for part in raw_guild_ids.split(","))
+        if value.isdigit() and 15 <= len(value) <= 20
+    }
+    for guild_id in guild_ids:
+        await asyncio.to_thread(db.add_server, guild_id, "")
+
     await asyncio.to_thread(upload_reports.load_settings_sync)
 
     saved = await asyncio.to_thread(db.get_setting, "image_enabled", "")
