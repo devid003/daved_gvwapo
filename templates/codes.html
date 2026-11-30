@@ -39,7 +39,7 @@
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="guild_id" value="{{ gid }}">
       <label class="field" style="margin:0">Member's Discord User ID<input type="text" name="user_id" inputmode="numeric" pattern="[0-9]{15,22}" placeholder="Right-click the member -> Copy ID" required></label>
-      <label class="field" style="margin:0">Note (optional)<input type="text" name="label" maxlength="80" placeholder="e.g. Juan / paid Nov 30"></label>
+      <label class="field" style="margin:0">Note (optional)<input type="text" name="label" maxlength="80" placeholder="Leave blank - uses their Discord name automatically"></label>
       <button class="btn primary">Generate code</button>
     </form>
   </div>

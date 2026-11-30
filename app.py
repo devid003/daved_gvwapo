@@ -425,6 +425,18 @@ async def _dm_access_code(gid: int, uid: int, code: str) -> str:
         return "Couldn't DM the code right now. Copy the code above and send it yourself."
 
 
+async def _discord_name_for(uid: int) -> str:
+    """The member's Discord name for a user ID (via the bot), or '' if it can't be fetched."""
+    b = discord_bot.bot
+    if not uid or not b.is_ready():
+        return ""
+    try:
+        u = b.get_user(uid) or await b.fetch_user(uid)
+        return (str(u) if u else "")[:80]
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 async def codes_new(request):
     form, resp = await guarded_post(request)
     if resp:
@@ -442,6 +454,8 @@ async def codes_new(request):
     if await run(db.unused_code_exists_for, gid or None, for_uid):
         flash(request, "That member already has an unused code. Delete it first if you want a new one.")
         return redirect(f"/codes?guild_id={gid}" if gid else "/codes")
+    if not label:                               # no note typed: use their Discord name automatically
+        label = (await _discord_name_for(for_uid)) or str(for_uid)
     code = await run(security.new_access_code_sync, label, gid, for_uid)
     request.session["new_code"] = code
     dm_note = await _dm_access_code(gid, for_uid, code)
