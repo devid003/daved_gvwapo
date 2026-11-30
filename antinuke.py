@@ -7,6 +7,11 @@ creating many channels, deleting roles, and mass bans or kicks (and webhook spam
 away their roles, kicks or bans them, then alerts you. The server owner, the bot
 itself, and anyone you whitelist are never touched.
 
+It also guards against permission escalation, the usual first move of a takeover:
+the moment someone grants a role or a member a dangerous permission (Administrator,
+Manage Server/Roles/Channels/Webhooks, Ban, Kick, Mention Everyone), it trips at
+once \u2014 a SINGLE such action is enough, it does not wait for a burst.
+
 How it decides: for each kind of action it counts how many that one person did in
 the last few seconds. Once they pass the limit (default 3 in 15 seconds) it acts
 on them once, then alerts you.
@@ -49,7 +54,33 @@ CATS = {
     "ban": ("banning members", discord.AuditLogAction.ban),
     "kick": ("kicking members", discord.AuditLogAction.kick),
     "webhook": ("making webhooks", discord.AuditLogAction.webhook_create),
+    "perm_role": ("giving a role dangerous permissions", discord.AuditLogAction.role_update),
+    "perm_member": ("giving someone a dangerous role", discord.AuditLogAction.member_role_update),
 }
+
+# These are catastrophic enough that a SINGLE action trips, without waiting for the burst limit.
+INSTANT_CATS = {"perm_role", "perm_member"}
+
+# Permissions an attacker grants to take over. A role/member gaining any of these is treated as a nuke setup.
+DANGEROUS_PERMS = ("administrator", "manage_guild", "manage_roles", "manage_channels",
+                   "manage_webhooks", "ban_members", "kick_members", "mention_everyone")
+_PERM_NICE = {"administrator": "Administrator", "manage_guild": "Manage Server",
+              "manage_roles": "Manage Roles", "manage_channels": "Manage Channels",
+              "manage_webhooks": "Manage Webhooks", "ban_members": "Ban Members",
+              "kick_members": "Kick Members", "mention_everyone": "Mention Everyone"}
+
+
+def _dangerous_added(before: "discord.Permissions", after: "discord.Permissions") -> list:
+    """Dangerous permissions that are ON in `after` but were OFF in `before`."""
+    return [_PERM_NICE[p] for p in DANGEROUS_PERMS if getattr(after, p, False) and not getattr(before, p, False)]
+
+
+def _role_danger(role) -> list:
+    """Dangerous permissions a role carries (empty if it's harmless)."""
+    perms = getattr(role, "permissions", None)
+    if perms is None:
+        return []
+    return [_PERM_NICE[p] for p in DANGEROUS_PERMS if getattr(perms, p, False)]
 
 PUNISH_COOLDOWN = 60          # act on the same person at most once a minute
 _hits: dict = {}             # (guild, user, category) -> [monotonic times]
@@ -148,27 +179,27 @@ def _bump(gid: int, uid: int, cat: str, limit: int, window: int) -> bool:
 
 
 # ------------------------- acting on an attacker -------------------------
-async def _trip(guild, user, cat: str, cfg: dict) -> None:
+async def _trip(guild, user, cat: str, cfg: dict, instant: bool = False, detail: str = "") -> None:
     if user is None or user.id == bot.user.id:
         return
     if user.id == guild.owner_id or user.id in cfg["whitelist"]:
         return
-    if not _bump(guild.id, user.id, cat, cfg["limit"], cfg["window"]):
+    if not instant and not _bump(guild.id, user.id, cat, cfg["limit"], cfg["window"]):
         return
     pk = (guild.id, user.id)
     now = time.monotonic()
     if now - _punished.get(pk, -1e9) < PUNISH_COOLDOWN:
         return
     _punished[pk] = now
-    await _act(guild, user, cat, cfg)
+    await _act(guild, user, cat, cfg, detail=detail)
 
 
-async def _act(guild, user, cat: str, cfg: dict) -> None:
+async def _act(guild, user, cat: str, cfg: dict, detail: str = "") -> None:
     member = guild.get_member(user.id)
     me = guild.me
     punish = cfg["punish"]
     nice = CATS[cat][0]
-    reason = f"Anti-nuke: {nice} too fast"
+    reason = f"Anti-nuke: {nice}" + ("" if cat in INSTANT_CATS else " too fast")
     done, problem = "", ""
 
     if punish == "alert":
@@ -204,15 +235,18 @@ async def _act(guild, user, cat: str, cfg: dict) -> None:
         except discord.HTTPException as e:
             problem = f"Discord error {getattr(e, 'status', '')}"
 
-    await _alert(guild, user, cat, cfg, done, problem)
+    await _alert(guild, user, cat, cfg, done, problem, detail=detail)
     log.warning("Anti-nuke tripped in %s: %s was %s -> %s %s",
                 guild.id, user, nice, done or ("alert only" if punish == "alert" else "could not act"), problem)
 
 
-async def _alert(guild, user, cat: str, cfg: dict, done: str, problem: str) -> None:
+async def _alert(guild, user, cat: str, cfg: dict, done: str, problem: str, detail: str = "") -> None:
     nice = CATS[cat][0]
-    e = discord.Embed(title="\U0001f6e1\ufe0f Anti-nuke tripped", color=0xCC2222,
-                      description=f"**{user}** (`{user.id}`) was **{nice}** very fast.")
+    if detail:
+        desc = f"**{user}** (`{user.id}`) \u2014 **{nice}**.\n{detail}"
+    else:
+        desc = f"**{user}** (`{user.id}`) was **{nice}** very fast."
+    e = discord.Embed(title="\U0001f6e1\ufe0f Anti-nuke tripped", color=0xCC2222, description=desc)
     if done:
         e.add_field(name="What I did", value=f"{done} them.", inline=False)
     elif cfg["punish"] == "alert":
@@ -296,6 +330,39 @@ async def _on_webhooks(channel):
     await _trip(guild, await _culprit(guild, CATS["webhook"][1]), "webhook", cfg)
 
 
+async def _on_role_update(before, after):
+    """A role was edited. If it GAINED a dangerous permission, that's a takeover move - trip instantly."""
+    guild = getattr(after, "guild", None)
+    if guild is None:
+        return
+    cfg = await _cfg(guild.id)
+    if not cfg["on"]:
+        return
+    added = _dangerous_added(before.permissions, after.permissions)
+    if not added:
+        return
+    who = await _culprit(guild, CATS["perm_role"][1], after.id)
+    detail = f"Added **{', '.join(added)}** to the role **@{after.name}**."
+    await _trip(guild, who, "perm_role", cfg, instant=True, detail=detail)
+
+
+async def _on_member_perms(before, after):
+    """A member was given a role. If that role carries dangerous permissions, trip the person who gave it."""
+    guild = getattr(after, "guild", None)
+    if guild is None:
+        return
+    cfg = await _cfg(guild.id)
+    if not cfg["on"]:
+        return
+    gained = [r for r in after.roles if r not in before.roles and _role_danger(r)]
+    if not gained:
+        return
+    who = await _culprit(guild, CATS["perm_member"][1], after.id)
+    names = ", ".join(f"@{r.name}" for r in gained)
+    detail = f"Gave **{after}** the role(s) **{names}**, which carry dangerous permissions."
+    await _trip(guild, who, "perm_member", cfg, instant=True, detail=detail)
+
+
 # The bot is a plain discord.Client, which allows only ONE handler per event. The join gate (security.py)
 # already set some of these, so we CHAIN: run the join-gate handler first, then ours, each guarded so one
 # failing never blocks the other.
@@ -324,5 +391,7 @@ for _fn, _name in [
     (_on_ban, "on_member_ban"),
     (_on_remove, "on_member_remove"),
     (_on_webhooks, "on_webhooks_update"),
+    (_on_role_update, "on_guild_role_update"),
+    (_on_member_perms, "on_member_update"),
 ]:
     _install(_name, _fn)
