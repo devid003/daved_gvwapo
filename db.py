@@ -959,6 +959,30 @@ def get_web_user(username: str):
             s.expunge(u)
         return u
 
+def link_web_user_discord(username: str, discord_user_id: int, discord_name: str = "") -> str:
+    """Admin-assisted linking; reject unknown usernames and Discord IDs owned by another account."""
+    clean_username = (username or "").strip()
+    if not clean_username or not discord_user_id:
+        return "invalid"
+    with Session.begin() as s:
+        user = s.scalars(select(WebUser).where(func.lower(WebUser.username) == clean_username.lower())).first()
+        if user is None:
+            return "no_user"
+        other = s.scalars(select(WebUser).where(
+            WebUser.discord_user_id == discord_user_id, WebUser.id != user.id
+        )).first()
+        if other is not None:
+            return "discord_in_use"
+        user.discord_user_id = discord_user_id
+        if discord_name:
+            user.discord_name = discord_name[:200]
+        for req in s.scalars(select(DeviceResetRequest).where(
+            DeviceResetRequest.discord_id == discord_user_id, DeviceResetRequest.status != "done"
+        )):
+            req.username = user.username
+        return "linked"
+
+
 
 def get_web_user_by_id(uid: int):
     with Session() as s:
