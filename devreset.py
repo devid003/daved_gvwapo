@@ -187,16 +187,8 @@ async def _notify_owners(user, what: str) -> None:
 async def on_component(interaction: discord.Interaction, cid: str):
     try:
         if cid == "dvr:request":
+            # The member's reason and confirmation are handled in _RequestModal.on_submit.
             await interaction.response.send_modal(_RequestModal())
-            if wu is None:
-                await interaction.followup.send(
-                    "I've logged your request. I couldn't find a website account linked to your Discord yet, "
-                    "so the admin will check it for you.", ephemeral=True)
-            else:
-                await interaction.followup.send(
-                    "Your device-reset request was sent to the admin. They'll reset it or DM you a code "
-                    "so you can do it yourself.", ephemeral=True)
-            await _notify_owners(interaction.user, "requested a device reset")
         elif cid == "dvr:redeem":
             await interaction.response.send_modal(_CodeModal())
     except Exception:
