@@ -564,6 +564,51 @@ async def verify_panel_post(request):
     return redirect(f"/verify?guild_id={gid}")
 
 
+async def verify_generate_code(request):
+    import discord
+    import verify as verifymod
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    uid = parse_id(form.get("user_id")) or 0
+    if not gid or not uid:
+        flash(request, "Enter a valid Discord User ID and select a server.")
+        return redirect(f"/verify?guild_id={gid}" if gid else "/verify")
+    b = discord_bot.bot
+    if not b.is_ready():
+        flash(request, "The bot is not connected to Discord yet.")
+        return redirect(f"/verify?guild_id={gid}")
+    guild = b.get_guild(gid)
+    if guild is None:
+        flash(request, "The bot is not in the selected server.")
+        return redirect(f"/verify?guild_id={gid}")
+    rid = parse_id(await run(db.get_setting, f"vrf_role:{gid}", "")) or 0
+    role = guild.get_role(rid) if rid else None
+    if role is None:
+        flash(request, "Save the @Hustler role in Settings first.")
+        return redirect(f"/verify?guild_id={gid}")
+    try:
+        member = guild.get_member(uid) or await guild.fetch_member(uid)
+        code = await run(verifymod.create_admin_code, gid, uid)
+        embed = discord.Embed(title="Your verification code",
+            description=f"**{code}**\\n\\nThis code is assigned to your Discord account. Return to the server verification panel and tap **Redeem**. It expires in 10 minutes and can only be used by your account.",
+            color=0x2747C7)
+        embed.set_author(name="David_5522 Verifier")
+        await member.send(embed=embed)
+    except discord.NotFound:
+        flash(request, "That Discord User ID is not a member of the selected server.")
+        return redirect(f"/verify?guild_id={gid}")
+    except discord.Forbidden:
+        flash(request, "Could not DM that member. Ask them to allow server DMs, then try again.")
+        return redirect(f"/verify?guild_id={gid}")
+    except discord.HTTPException:
+        flash(request, "Discord could not deliver the DM. Please try again.")
+        return redirect(f"/verify?guild_id={gid}")
+    flash(request, f"Verification code sent by DM to Discord User ID {uid}. Expires in 10 minutes.")
+    return redirect(f"/verify?guild_id={gid}")
+
+
 async def verify_panel_remove(request):
     form, resp = await guarded_post(request)
     if resp:
@@ -4661,6 +4706,7 @@ app = Starlette(
         Route("/verify/save", verify_save, methods=["POST"]),
         Route("/verify/panel", verify_panel_post, methods=["POST"]),
         Route("/verify/panel/remove", verify_panel_remove, methods=["POST"]),
+        Route("/verify/generate", verify_generate_code, methods=["POST"]),
         Route("/members/set", members_set, methods=["POST"]),
         Route("/image/toggle", image_toggle, methods=["POST"]),
         Route("/maintenance/toggle", maintenance_toggle, methods=["POST"]),
