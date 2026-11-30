@@ -1,7 +1,7 @@
-"""Isolated serverless web app: health checks and first admin-auth slice.
+"""Isolated serverless auth checkpoint with an environment-configured admin URL.
 
-This app intentionally does not import app.py, discord_bot, or feature modules.
-It is not yet a replacement for the production dashboard.
+This remains a login checkpoint; it does not import the production dashboard,
+Discord bot, or database-backed feature routes.
 """
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ import os
 import secrets
 import time
 from collections import defaultdict, deque
+from html import escape
+from urllib.parse import parse_qsl, urlencode
 
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -17,8 +19,8 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from starlette.routing import Route
 
-# Auth is disabled unless the operator supplies a stable signing key and password.
 _SECRET_KEY = os.getenv("SECRET_KEY", "").strip() or secrets.token_urlsafe(48)
+_ADMIN_PATH = "/" + os.getenv("ADMIN_PATH", "").strip().strip("/")
 _ATTEMPTS: dict[str, deque[float]] = defaultdict(deque)
 
 
@@ -37,8 +39,7 @@ def _valid_csrf(request, form) -> bool:
 
 
 def _login_page(csrf: str, error: str = "", status: int = 200) -> HTMLResponse:
-    from html import escape
-
+    action = escape(_ADMIN_PATH, quote=True)
     message = f'<p class="error" role="alert">{escape(error)}</p>' if error else ""
     page = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -53,7 +54,7 @@ button{{width:100%;margin-top:16px;padding:13px;border:0;border-radius:9px;
 background:#3157d5;color:white;font:600 16px system-ui;cursor:pointer}}
 .error{{color:#ff9b9b;margin:14px 0 0}}
 </style></head><body><main><h1>Owner panel</h1><p>Sign in to continue.</p>
-<form method="post" action="/login"><input type="hidden" name="csrf" value="{escape(csrf, quote=True)}">
+<form method="post" action="{action}"><input type="hidden" name="csrf" value="{escape(csrf, quote=True)}">
 <label for="password">Admin password</label><input id="password" type="password" name="password"
 autocomplete="current-password" required autofocus><button type="submit">Log in</button></form>
 {message}</main></body></html>"""
@@ -61,32 +62,26 @@ autocomplete="current-password" required autofocus><button type="submit">Log in<
 
 
 async def health(request):
-    return JSONResponse({
-        "ok": True, "service": "web-only-scaffold", "mode": "serverless",
-        "discord_loaded": False, "production_ready": False,
-    })
+    return JSONResponse({"ok": True, "service": "web-only-scaffold",
+                         "mode": "serverless", "discord_loaded": False,
+                         "production_ready": False})
 
 
 async def readiness(request):
-    # This checkpoint does not connect to PostgreSQL. Do not require or expose
-    # the production DATABASE_URL until database-backed routes are migrated.
-    required = ("ADMIN_PASSWORD", "SECRET_KEY")
+    required = ("ADMIN_PASSWORD", "SECRET_KEY", "ADMIN_PATH")
     missing = [name for name in required if not os.getenv(name, "").strip()]
     return JSONResponse({
         "ok": not missing, "service": "web-only-scaffold",
         "missing_environment": missing,
-        "note": "Login checkpoint only; dashboard and database routes are not migrated.",
+        "note": "Private login checkpoint only; dashboard and database routes are not migrated.",
     }, status_code=200 if not missing else 503)
 
 
-async def login(request):
+async def admin_login(request):
     password = os.getenv("ADMIN_PASSWORD", "")
     stable_secret = os.getenv("SECRET_KEY", "").strip()
-    if not password or not stable_secret:
-        return PlainTextResponse(
-            "Admin login is not configured. Set ADMIN_PASSWORD and a stable SECRET_KEY.",
-            status_code=503,
-        )
+    if not password or not stable_secret or not os.getenv("ADMIN_PATH", "").strip():
+        return PlainTextResponse("Admin login is not configured.", status_code=503)
     if request.method == "GET":
         return _login_page(_csrf(request))
 
@@ -116,37 +111,34 @@ async def login(request):
 
 async def logout(request):
     if request.session.get("auth") is not True:
-        return RedirectResponse("/login", status_code=303)
+        return RedirectResponse("/", status_code=303)
     form = await request.form()
     if not _valid_csrf(request, form):
         return PlainTextResponse("Bad CSRF token. Reload the page and try again.", status_code=400)
     request.session.clear()
-    return RedirectResponse("/login", status_code=303)
+    return RedirectResponse("/", status_code=303)
 
 
 async def home(request):
     if request.session.get("auth") is not True:
-        return RedirectResponse("/login", status_code=303)
+        return RedirectResponse(_ADMIN_PATH, status_code=303)
     return HTMLResponse(
         '<main style="font:16px system-ui;padding:32px"><h1>Login verified</h1>'
-        '<p>This is a temporary auth checkpoint, not the migrated dashboard yet.</p>'
-        '<form method="post" action="/logout"><input type="hidden" name="csrf" '
-        f'value="{_csrf(request)}"><button>Log out</button></form></main>',
+        '<p>Private login is active. The full dashboard migration is still pending.</p>'
+        '<form method="post" action="' + escape(_ADMIN_PATH + "/logout", quote=True) +
+        '"><input type="hidden" name="csrf" value="' + escape(_csrf(request), quote=True) +
+        '"><button>Log out</button></form></main>',
         headers={"Cache-Control": "no-store"},
     )
 
 
-
 class VercelPathMiddleware:
     """Restore the original URL path after Vercel rewrites it to /api."""
-
     def __init__(self, app):
         self.app = app
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
-            from urllib.parse import parse_qsl, urlencode
-
             params = parse_qsl(scope.get("query_string", b"").decode("latin-1"), keep_blank_values=True)
             forwarded_path = next((value for key, value in params if key == "__path"), None)
             if forwarded_path is not None:
@@ -154,16 +146,22 @@ class VercelPathMiddleware:
                 scope = dict(scope)
                 scope["path"] = path
                 scope["raw_path"] = path.encode("utf-8")
-                remaining = [(key, value) for key, value in params if key != "__path"]
-                scope["query_string"] = urlencode(remaining, doseq=True).encode("latin-1")
+                scope["query_string"] = urlencode(
+                    [(key, value) for key, value in params if key != "__path"], doseq=True
+                ).encode("latin-1")
         await self.app(scope, receive, send)
+
+
+if not os.getenv("ADMIN_PATH", "").strip():
+    # Keep the deployment unhealthy until the operator sets a private path.
+    _ADMIN_PATH = "/__admin_path_not_configured__"
 
 app = Starlette(
     debug=False,
     routes=[
         Route("/", home, methods=["GET"]),
-        Route("/login", login, methods=["GET", "POST"]),
-        Route("/logout", logout, methods=["POST"]),
+        Route(_ADMIN_PATH, admin_login, methods=["GET", "POST"]),
+        Route(_ADMIN_PATH + "/logout", logout, methods=["POST"]),
         Route("/health", health, methods=["GET"]),
         Route("/ready", readiness, methods=["GET"]),
     ],
