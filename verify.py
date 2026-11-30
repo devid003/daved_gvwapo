@@ -116,7 +116,7 @@ class _CodeModal(discord.ui.Modal):
         await interaction.followup.send(result, ephemeral=True)
         rid = await run(role_id, interaction.guild_id)
         role = interaction.guild.get_role(rid) if (rid and interaction.guild) else None
-        got_role = role is not None and role in getattr(interaction.user, "roles", [])
+        got_role = result.startswith("Verified! You now have")
         details = "Role: " + (role.name if role else "Not configured") + " | " + result
         await _send_verification_log(interaction, "SUCCESS" if got_role else "FAILED", details)
         await _notify_owner(interaction.guild, interaction.user, got_role)
