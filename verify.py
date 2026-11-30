@@ -112,6 +112,10 @@ class _CodeModal(discord.ui.Modal):
                 "That code is wrong or expired. Tap **Verify** to get a fresh one.", ephemeral=True)
             return
         await interaction.followup.send(await _grant_role(interaction), ephemeral=True)
+        rid = await run(role_id, interaction.guild_id)
+        role = interaction.guild.get_role(rid) if (rid and interaction.guild) else None
+        got_role = role is not None and role in getattr(interaction.user, "roles", [])
+        await _notify_owner(interaction.guild, interaction.user, got_role)
 
 
 async def _grant_role(interaction: discord.Interaction) -> str:
@@ -128,6 +132,26 @@ async def _grant_role(interaction: discord.Interaction) -> str:
                 f"**{role.name}** and I need Manage Roles. Please tell the admin.")
     except discord.HTTPException:
         return "You're verified, but something went wrong giving the role. Try again or tell the admin."
+
+
+async def _notify_owner(guild, member, got_role: bool) -> None:
+    """DM the owner(s) that a member just redeemed their verification code."""
+    if guild is None:
+        return
+    e = discord.Embed(
+        title="Verification redeemed",
+        description=(f"**{member}** (`{member.id}`) redeemed their verification code in **{guild.name}**.\n\n"
+                     + ("They now have the member role." if got_role
+                        else "Heads up: I could NOT give them the role - check my Manage Roles permission "
+                             "and that my role sits above it.")),
+        color=0x1F9D4D if got_role else 0xE0A800)
+    e.set_author(name=BRAND)
+    for oid in OWNER_IDS:
+        try:
+            owner = bot.get_user(oid) or await bot.fetch_user(oid)
+            await owner.send(embed=e)
+        except (discord.Forbidden, discord.HTTPException, discord.NotFound):
+            pass
 
 
 # ------------------------- dispatch (called from prompt_commands.on_interaction for "vrf:" ids) -------------------------
