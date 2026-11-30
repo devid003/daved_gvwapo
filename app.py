@@ -4465,8 +4465,10 @@ async def device_resets_page(request):
     items = []
     for r in rows:
         locked = await run(db.device_locked, r.username) if r.username else False
+        reset_at = await run(db.device_last_reset_at, r.username) if r.username else None
         items.append({"id": r.id, "discord_id": r.discord_id, "discord_name": r.discord_name,
-                      "username": r.username, "reason": r.reason, "status": r.status, "locked": locked, "when": _ago(r.created_at)})
+                      "username": r.username, "reason": r.reason, "status": r.status, "locked": locked,
+                      "when": _ago(r.created_at), "requested_at": r.created_at, "reset_at": reset_at})
     return templates.TemplateResponse(request=request, name="device_resets.html", context={
         "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
         "servers": servers, "gid": gid,
