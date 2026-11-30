@@ -548,6 +548,7 @@ body.v-clip .ac-progress-fill{background:linear-gradient(90deg,#735cff,#b18aff)}
 .ac-owner strong{color:#e9e7ff;font-weight:750}
 @media(max-width:600px){body.v-clip .ac-wrap{margin:16px 12px;padding:18px}.ac-owner{margin:20px 12px 0}}
 
+.ac-preview{display:block;width:100%;max-width:360px;max-height:520px;object-fit:contain;background:#05070b;border:1px solid var(--line);border-radius:12px;margin:12px 0}
 </style>
 <link rel="stylesheet" href="/static/ui-refresh.css?v=7">
 
@@ -758,6 +759,7 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
           <div class="ratio-row">
             <label><input type="radio" name="orientation" value="portrait" checked><span class="rc"><i class="rshape tall"></i><span><b>Portrait 9:16</b><small>Reels · TikTok · Shorts</small></span></span></label>
             <label><input type="radio" name="orientation" value="landscape"><span class="rc"><i class="rshape wide"></i><span><b>Landscape 16:9</b><small>YouTube · widescreen</small></span></span></label>
+            <label><input type="radio" name="orientation" value="square"><span class="rc"><i class="rshape" style="width:30px;height:30px"></i><span><b>Square 1:1</b><small>Instagram · feed posts</small></span></span></label>
           </div>
         </fieldset>
         <label class="gl" for="autoclip-seconds">Clip duration</label>
@@ -1438,10 +1440,11 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
    data.clips.forEach((clip,i)=>{
     const row=document.createElement('div');row.className='ac-result';
     const info=document.createElement('span');info.textContent='Clip '+(i+1)+' · '+clip.seconds+' sec · '+fmt(clip.size);
+    const preview=document.createElement('video');preview.className='ac-preview';preview.src=clip.url;preview.controls=true;preview.playsInline=true;preview.preload='metadata';preview.setAttribute('aria-label','Preview clip '+(i+1));
     const link=document.createElement('a');link.href=clip.url;link.download=clip.name;link.textContent='Download MP4';
     const del=document.createElement('button');del.type='button';del.className='ac-delete';del.textContent='Delete';
     del.addEventListener('click',async()=>{await fetch('/watch/autoclip/delete/'+encodeURIComponent(clip.name),{method:'POST',credentials:'same-origin',headers:{'X-CSRF-Token':form.querySelector('[name=csrf]').value}});row.remove();});
-    row.append(info,link,del);results.appendChild(row);
+    row.append(info,preview,link,del);results.appendChild(row);
    });
   }catch(err){status.textContent=err.message||'Processing error.';setProgress(0,'Processing failed',status.textContent,true);}
   finally{btn.disabled=false;if(!results.children.length)btn.textContent='Find 3 best highlights · 60 FPS · No watermark';}
