@@ -84,7 +84,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
             "/", "/login", "/logout","/usage", "/usage.csv", "/servers/add", "/servers/remove",
                      "/tickets", "/tickets/save", "/tickets/ai/save", "/members/set",
                      "/codes", "/codes/new", "/codes/delete", "/codes/panel", "/codes/panel/remove",
-                     "/verify", "/verify/save", "/verify/panel", "/verify/panel/remove",
+                     "/verify", "/verify/save", "/verify/panel", "/verify/panel/remove", "/verify/generate",
                      "/image/toggle", "/maintenance/toggle", "/uploads", "/antinuke",
                      "/antinuke/save", "/links", "/links/save", "/links/invites",
                      "/unsent", "/unsent/save", "/unsent/channel", "/status",
@@ -544,6 +544,7 @@ async def verifier_page(request):
         "servers": servers, "gid": gid,
         "channel": await run(db.get_setting, f"vrf_channel:{gid}", "") if gid else "",
         "role": await run(db.get_setting, f"vrf_role:{gid}", "") if gid else "",
+        "log_channel": await run(db.get_setting, f"vrf_log_channel:{gid}", "") if gid else "",
         "panel_posted": bool(await run(db.get_setting, f"vrf_panel_msg:{gid}", "")) if gid else False,
         "nav_path": "/verify",
     })
@@ -557,8 +558,10 @@ async def verify_save(request):
     if gid:
         ch = str(form.get("channel", "")).strip()
         role = str(form.get("role", "")).strip()
+        log_channel = str(form.get("log_channel", "")).strip()
         await run(db.set_setting, f"vrf_channel:{gid}", ch if ch.isdigit() else "")
         await run(db.set_setting, f"vrf_role:{gid}", role if role.isdigit() else "")
+        await run(db.set_setting, f"vrf_log_channel:{gid}", log_channel if log_channel.isdigit() else "")
         flash(request, "Verification settings saved.")
     return redirect(f"/verify?guild_id={gid}" if gid else "/verify")
 
