@@ -11,7 +11,7 @@ on:
       - "requirements.txt"
       - ".github/workflows/worker-check.yml"
   push:
-    branches: [migration/separate-discord-worker]
+    branches: [migration/separate-discord-worker, migration/web-only-scaffold]
 
 jobs:
   validate:
@@ -32,3 +32,10 @@ jobs:
           ADMIN_PASSWORD: validation-only
           DATABASE_URL: sqlite:///validation.db
         run: python -c "import bot_worker; print('worker imports successfully')"
+
+      - name: Import web-only app without loading Discord
+        env:
+          ADMIN_PASSWORD: validation-only
+          SECRET_KEY: validation-only
+          DATABASE_URL: sqlite:///validation.db
+        run: python -c "import sys, web_app; assert 'discord_bot' not in sys.modules; print('web-only app imports without Discord')"
