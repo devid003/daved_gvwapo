@@ -398,9 +398,14 @@ async def codes_new(request):
         return resp
     gid = parse_id(form.get("guild_id")) or 0
     label = str(form.get("label", "")).strip()[:80]
-    code = await run(security.new_access_code_sync, label, gid)
+    raw_uid = str(form.get("user_id", "")).strip()
+    for_uid = int(raw_uid) if raw_uid.isdigit() and 15 <= len(raw_uid) <= 22 else 0
+    if not for_uid:
+        flash(request, "Enter the member's Discord User ID (a 17-20 digit number) so the code only works for them.")
+        return redirect(f"/codes?guild_id={gid}" if gid else "/codes")
+    code = await run(security.new_access_code_sync, label, gid, for_uid)
     request.session["new_code"] = code
-    flash(request, "New access code created. Copy it now and send it to the person - it is shown only once.")
+    flash(request, "New access code created for that member. Copy it now and send it - it works once, for them only.")
     return redirect(f"/codes?guild_id={gid}" if gid else "/codes")
 
 

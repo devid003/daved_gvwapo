@@ -290,6 +290,14 @@ def _is_staff(user):
     return bool(user.id in OWNER_IDS or (p and (p.administrator or p.manage_guild)))
 
 
+async def _delete_channel_later(ch, delay: int = 10):
+    await asyncio.sleep(delay)
+    try:
+        await ch.delete(reason="Ticket closed")
+    except (discord.Forbidden, discord.NotFound, discord.HTTPException):
+        log.exception("Could not delete ticket channel %s", getattr(ch, "id", 0))
+
+
 async def _close_ticket(interaction: discord.Interaction):
     # Acknowledge before the database lookup so slow DB connections cannot
     # trigger Discord's "The application did not respond" message.
@@ -303,7 +311,19 @@ async def _close_ticket(interaction: discord.Interaction):
         await interaction.followup.send("Only staff or the ticket owner can close this.", ephemeral=True)
         return
     await run(db.close_ticket, ch.id)
-    await interaction.followup.send("🔒 Closing this ticket in 10 seconds…", ephemeral=True)
+    me = getattr(getattr(ch, "guild", None), "me", None)
+    if me is not None and not ch.permissions_for(me).manage_channels:
+        await interaction.followup.send(
+            "I marked this ticket closed, but I need the **Manage Channels** permission to delete the "
+            "channel. Give me that permission, then close again.", ephemeral=True)
+        return
+    await interaction.followup.send("\U0001f512 Closing this ticket in 10 seconds...", ephemeral=True)
+    try:
+        await ch.send(f"\U0001f512 Ticket closed by {interaction.user.mention}. This channel is deleted in 10 seconds.",
+                      allowed_mentions=discord.AllowedMentions.none())
+    except (discord.Forbidden, discord.HTTPException):
+        pass
+    asyncio.create_task(_delete_channel_later(ch))
 
 # ------------------------- AI follow-ups inside open tickets -------------------------
 async def _on_message(message: discord.Message):

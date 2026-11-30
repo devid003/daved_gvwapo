@@ -248,10 +248,11 @@ def new_access_code() -> str:
     return "SYND-" + "-".join(groups)
 
 
-def new_access_code_sync(label: str, guild_id: int) -> str:
-    """Create a code, store only its hash, and return the plain code once for the owner to copy."""
+def new_access_code_sync(label: str, guild_id: int, for_uid: int = 0) -> str:
+    """Create a code, store only its hash, and return the plain code once for the owner to copy.
+    If for_uid is set, only that Discord user can redeem the code."""
     code = new_access_code()
-    db.add_access_code(_hash_code(normalize_access_code(code)), label, guild_id)
+    db.add_access_code(_hash_code(normalize_access_code(code)), label, guild_id, for_uid)
     return code
 
 
@@ -262,6 +263,8 @@ def redeem_access_code_sync(code: str, uid: int, name: str, guild_id: int):
         return (False, "Enter the full code the admin gave you (for example SYND-7K3P-9QXM-4T2R).", 0)
     ch = _hash_code(norm)
     status = db.redeem_access_code(ch, uid, name, max_age_seconds=ACCESS_CODE_TTL)
+    if status == "wrong_user":
+        return (False, "This code isn't for your Discord account. Ask the admin for your own code.", 0)
     if status == "expired":
         return (False, "That code expired - codes work for 3 minutes after the admin makes them. "
                        "Ask the admin for a fresh code.", 0)

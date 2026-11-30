@@ -200,6 +200,7 @@ class AccessCode(Base):
     code_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     label: Mapped[str] = mapped_column(String(80), default="")
     guild_id: Mapped[int] = mapped_column(BigInteger, default=0)
+    for_uid: Mapped[int] = mapped_column(BigInteger, default=0)
     used_by_uid: Mapped[int] = mapped_column(BigInteger, default=0)
     used_by_name: Mapped[str] = mapped_column(String(120), default="")
     used_by_number: Mapped[int] = mapped_column(Integer, default=0)
@@ -475,6 +476,20 @@ def migrate_access_code_number_column() -> None:
 
 
 migrate_access_code_number_column()
+
+
+def migrate_access_code_for_uid_column() -> None:
+    from sqlalchemy import inspect, text
+    inspector = inspect(engine)
+    if "access_codes" not in inspector.get_table_names():
+        return
+    existing = {c["name"] for c in inspector.get_columns("access_codes")}
+    if "for_uid" not in existing:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE access_codes ADD COLUMN for_uid BIGINT NOT NULL DEFAULT 0"))
+
+
+migrate_access_code_for_uid_column()
 
 
 # ---------- servers ----------
@@ -753,9 +768,10 @@ def reset_registrations(guild_id: int | None = None) -> list[int]:
 
 
 # ---------- access codes (owner-generated unlock codes) ----------
-def add_access_code(code_hash: str, label: str, guild_id: int) -> int:
+def add_access_code(code_hash: str, label: str, guild_id: int, for_uid: int = 0) -> int:
     with Session.begin() as s:
-        row = AccessCode(code_hash=code_hash, label=(label or "")[:80], guild_id=guild_id or 0)
+        row = AccessCode(code_hash=code_hash, label=(label or "")[:80],
+                         guild_id=guild_id or 0, for_uid=for_uid or 0)
         s.add(row)
         s.flush()
         return row.id
@@ -769,6 +785,8 @@ def redeem_access_code(code_hash: str, uid: int, name: str, max_age_seconds: int
             return "invalid"
         if row.used_at is not None:
             return "used"
+        if row.for_uid and int(row.for_uid) != int(uid):
+            return "wrong_user"
         if max_age_seconds and row.created_at is not None and \
                 (utcnow() - row.created_at).total_seconds() > max_age_seconds:
             return "expired"
