@@ -18,7 +18,6 @@ from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, R
 from starlette.routing import Route
 
 # Auth is disabled unless the operator supplies a stable signing key and password.
-# The fallback only allows health checks to boot; login explicitly fails closed.
 _SECRET_KEY = os.getenv("SECRET_KEY", "").strip() or secrets.token_urlsafe(48)
 _ATTEMPTS: dict[str, deque[float]] = defaultdict(deque)
 
@@ -38,7 +37,6 @@ def _valid_csrf(request, form) -> bool:
 
 
 def _login_page(csrf: str, error: str = "", status: int = 200) -> HTMLResponse:
-    # Keep this page self-contained: no production templates/static assets required.
     from html import escape
 
     message = f'<p class="error" role="alert">{escape(error)}</p>' if error else ""
@@ -70,12 +68,14 @@ async def health(request):
 
 
 async def readiness(request):
-    required = ("ADMIN_PASSWORD", "SECRET_KEY", "DATABASE_URL")
+    # This checkpoint does not connect to PostgreSQL. Do not require or expose
+    # the production DATABASE_URL until database-backed routes are migrated.
+    required = ("ADMIN_PASSWORD", "SECRET_KEY")
     missing = [name for name in required if not os.getenv(name, "").strip()]
     return JSONResponse({
         "ok": not missing, "service": "web-only-scaffold",
         "missing_environment": missing,
-        "note": "Only the login slice is implemented; dashboard routes are not migrated.",
+        "note": "Login checkpoint only; dashboard and database routes are not migrated.",
     }, status_code=200 if not missing else 503)
 
 
