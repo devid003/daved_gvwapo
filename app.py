@@ -4499,13 +4499,19 @@ async def device_reset_now(request):
     if wu is None:
         flash(request, "No website account is linked to that Discord ID.")
         return redirect(back)
+    remaining = await run(db.device_reset_cooldown_seconds, wu.username, 17)
+    if remaining:
+        total_minutes = (remaining + 59) // 60
+        hours, minutes = divmod(total_minutes, 60)
+        flash(request, f"Reset blocked. {hours}h {minutes}m remaining in the 17-hour cooldown.")
+        return redirect(back)
     req = await run(db.get_device_reset_request, rid) if rid else None
     reason = req.reason if req and req.reason else "Admin-initiated reset without a member request"
     await run(db.device_reset, wu.username)
     await run(db.mark_device_requests_done, uid)
     await run(db.add_device_log, "web", "", "", "device_reset",
-              f"STATUS: DONE | Admin reset device lock for {wu.username} "
-              f"(Discord ID {uid}) | MEMBER REASON: {reason}",
+              f"STATUS: DONE | CODE: NOT REQUIRED (admin reset) | Admin reset device lock for {wu.username} "
+              f"(Discord ID {uid}) | NEXT RESET: 17 HOURS | MEMBER REASON: {reason}",
               "device-resets", request.headers.get("user-agent", ""), _client_ip(request))
     note = ""
     b = discord_bot.bot
@@ -4513,7 +4519,7 @@ async def device_reset_now(request):
         try:
             u = b.get_user(uid) or await b.fetch_user(uid)
             e = discord.Embed(title="Device reset", color=0x2E7D32,
-                              description="Your device lock was reset by the admin. You can now log in on a new device.")
+                              description="Your device lock was reset by the admin. You can now log in on a new device. The next reset is available after 17 hours.")
             e.set_author(name="$yndicate Device Reset")
             await u.send(embed=e)
         except (discord.Forbidden, discord.HTTPException, discord.NotFound):
@@ -4537,6 +4543,14 @@ async def device_reset_send_code(request):
     if not uid:
         flash(request, "Enter a valid Discord User ID.")
         return redirect(back)
+    wu = await run(db.get_web_user_by_discord, uid)
+    if wu is not None:
+        remaining = await run(db.device_reset_cooldown_seconds, wu.username, 17)
+        if remaining:
+            total_minutes = (remaining + 59) // 60
+            hours, minutes = divmod(total_minutes, 60)
+            flash(request, f"Cannot issue a reset code yet. {hours}h {minutes}m remaining in the 17-hour cooldown.")
+            return redirect(back)
     b = discord_bot.bot
     if not b.is_ready():
         flash(request, "The bot isn't connected to Discord yet. Try again in a moment.")
