@@ -67,10 +67,39 @@ def _duration(path: Path) -> float:
     return int(h) * 3600 + int(m) * 60 + float(s)
 
 
-def _highlight_starts(source: Path, duration: float, clip_seconds: int) -> list:
-    """Choose up to three energetic scene-change windows using FFmpeg only.
+def _audio_activity(source: Path, duration: float) -> list:
+    """Return speech-like active intervals using FFmpeg silence detection (no external API/model)."""
+    try:
+        scan = subprocess.run(
+            [FFMPEG, "-hide_banner", "-i", str(source), "-vn", "-af",
+             "silencedetect=noise=-35dB:d=0.35", "-f", "null", "-"],
+            capture_output=True, text=True, timeout=150
+        )
+    except Exception:
+        return [(0.0, duration)]
+    log = scan.stderr or ""
+    silences = []
+    for match in re.finditer(r"silence_start:\s*([0-9]+(?:\\.[0-9]+)?)", log):
+        silences.append((float(match.group(1)), None))
+    ends = [float(x) for x in re.findall(r"silence_end:\s*([0-9]+(?:\\.[0-9]+)?)", log)]
+    intervals = []
+    cursor = 0.0
+    for index, (start, _) in enumerate(silences):
+        if start > cursor:
+            intervals.append((cursor, min(start, duration)))
+        if index < len(ends):
+            cursor = max(cursor, ends[index])
+        else:
+            cursor = start
+    if cursor < duration:
+        intervals.append((cursor, duration))
+    return [(s, e) for s, e in intervals if e - s >= 0.25]
 
-    This is lightweight activity-based selection, not semantic AI understanding.
+
+def _highlight_starts(source: Path, duration: float, clip_seconds: int) -> list:
+    """Rank windows using speech-like audio activity plus visual scene changes.
+
+    Lightweight, local heuristic: it is not an AI semantic/viral-moment classifier.
     """
     scan = subprocess.run(
         [FFMPEG, "-hide_banner", "-i", str(source), "-an",
@@ -78,38 +107,38 @@ def _highlight_starts(source: Path, duration: float, clip_seconds: int) -> list:
          "-f", "null", "-"],
         capture_output=True, text=True, timeout=150
     )
-    cuts = []
-    for match in re.finditer(r"pts_time:([0-9]+(?:\.[0-9]+)?)", scan.stderr or ""):
-        try:
-            cuts.append(float(match.group(1)))
-        except ValueError:
-            pass
-
+    cuts = [float(x) for x in re.findall(r"pts_time:([0-9]+(?:\\.[0-9]+)?)", scan.stderr or "")]
+    active = _audio_activity(source, duration)
     length = min(float(clip_seconds), duration)
     if duration <= length:
         return [0.0]
-    step = max(2.0, min(5.0, length / 4.0))
+
+    def overlap(start, end, intervals):
+        return sum(max(0.0, min(end, b) - max(start, a)) for a, b in intervals)
+
+    step = max(1.5, min(3.0, length / 8.0))
     candidates = []
     start = 0.0
     while start + length <= duration + 0.01:
         end = start + length
-        # Give more weight to cuts near the middle, while counting all cuts in the window.
-        score = sum(1.0 + max(0.0, 1.0 - abs(t - (start + length / 2)) / (length / 2)) for t in cuts if start <= t <= end)
-        candidates.append((score, start))
+        speech = overlap(start, end, active)
+        speech_ratio = min(1.0, speech / max(length, 0.1))
+        cut_count = sum(1 for t in cuts if start <= t <= end)
+        center_cuts = sum(1.0 for t in cuts if start + length * 0.25 <= t <= start + length * 0.75)
+        # Favor sustained speech and some visual activity; heavily penalize mostly silent windows.
+        score = speech_ratio * 7.0 + min(cut_count, 12) * 0.12 + min(center_cuts, 6) * 0.10
+        candidates.append((score, speech_ratio, start))
         start += step
 
+    ranked = sorted(candidates, key=lambda item: (item[0], item[1], -item[2]), reverse=True)
     chosen = []
-    for score, start in sorted(candidates, key=lambda item: (item[0], -item[1]), reverse=True):
-        if all(abs(start - picked) >= length * 0.8 for picked in chosen):
+    for score, speech_ratio, start in ranked:
+        if speech_ratio < 0.12 and len(chosen) == 0 and len(ranked) > 1:
+            continue
+        if all(abs(start - picked) >= length * 0.75 for picked in chosen):
             chosen.append(start)
         if len(chosen) == 3:
             break
-    if len(chosen) < min(3, len(candidates)):
-        for _, start in sorted(candidates, key=lambda item: item[1]):
-            if all(abs(start - picked) >= length * 0.8 for picked in chosen):
-                chosen.append(start)
-            if len(chosen) == 3:
-                break
     if not chosen:
         chosen = [max(0.0, (duration - length) / 2)]
     return sorted(chosen)
