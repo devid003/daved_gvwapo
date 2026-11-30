@@ -79,19 +79,28 @@ def _check_code(gid: int, uid: int, typed: str) -> bool:
     return ok
 
 
+def _cooldown_message(seconds: int) -> str:
+    total_minutes = max(0, (int(seconds) + 59) // 60)
+    hours, minutes = divmod(total_minutes, 60)
+    return f"Reset blocked. You can reset this device again in {hours}h {minutes}m. The reset interval is 17 hours."
+
+
 def _reset_device_sync(uid: int, name: str = "", reason: str = "") -> tuple:
     """Clear the one-device lock and persist a completed reset audit entry."""
     wu = db.get_web_user_by_discord(uid)
     if wu is None:
         return False, "no_account"
+    remaining = db.device_reset_cooldown_seconds(wu.username, 17)
+    if remaining:
+        return False, f"cooldown:{remaining}"
     request = next((r for r in db.list_device_reset_requests(150) if r.discord_id == uid and r.status != "done"), None)
     clean_reason = " ".join(((request.reason if request else "") or reason or "Member did not provide a request reason").split())[:500]
     db.device_reset(wu.username)
     db.mark_device_requests_done(uid)
     db.add_device_log(
         "discord", "", "", "device_reset",
-        f"STATUS: DONE | Device reset code redeemed for {wu.username} "
-        f"(Discord {name or uid}, ID {uid}) | REASON: {clean_reason}",
+        f"STATUS: DONE | CODE: USED | Device reset completed for {wu.username} "
+        f"(Discord {name or uid}, ID {uid}) | NEXT RESET: 17 HOURS | REASON: {clean_reason}",
         "device-reset", "Discord redeem", ""
     )
     return True, wu.username
@@ -125,6 +134,14 @@ class _CodeModal(discord.ui.Modal):
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
+        wu = await run(db.get_web_user_by_discord, interaction.user.id)
+        if wu is None:
+            await interaction.followup.send("No website account is linked to your Discord ID.", ephemeral=True)
+            return
+        remaining = await run(db.device_reset_cooldown_seconds, wu.username, 17)
+        if remaining:
+            await interaction.followup.send(_cooldown_message(remaining), ephemeral=True)
+            return
         ok = await run(_check_code, interaction.guild_id, interaction.user.id, str(self.code.value))
         if not ok:
             await interaction.followup.send(
@@ -133,8 +150,11 @@ class _CodeModal(discord.ui.Modal):
         done, info = await run(_reset_device_sync, interaction.user.id, str(interaction.user), "")
         if done:
             await interaction.followup.send(
-                "Done! Your device lock was reset. You can now log in on your new device.", ephemeral=True)
-            await _notify_owners(interaction.user, "redeemed a reset code - device cleared")
+                "Done! Your device lock was reset. This request is marked DONE and your code is USED. "
+                "You can reset again after 17 hours.", ephemeral=True)
+            await _notify_owners(interaction.user, "redeemed a reset code - device cleared (code USED, request DONE)")
+        elif info.startswith("cooldown:"):
+            await interaction.followup.send(_cooldown_message(int(info.split(":", 1)[1])), ephemeral=True)
         elif info == "no_account":
             await interaction.followup.send(
                 "Your code worked, but I couldn't find a website account linked to your Discord. "
@@ -158,6 +178,11 @@ class _RequestModal(discord.ui.Modal):
         uid = interaction.user.id
         wu = await run(db.get_web_user_by_discord, uid)
         username = wu.username if wu else ""
+        if wu is not None:
+            remaining = await run(db.device_reset_cooldown_seconds, username, 17)
+            if remaining:
+                await interaction.followup.send(_cooldown_message(remaining), ephemeral=True)
+                return
         reason = " ".join(str(self.reason.value).split())[:500]
         await run(db.add_device_reset_request, interaction.guild_id or 0, uid,
                   str(interaction.user), username, reason)
