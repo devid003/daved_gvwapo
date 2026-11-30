@@ -393,6 +393,34 @@ async def codes_page(request):
     })
 
 
+async def _dm_access_code(gid: int, uid: int, code: str) -> str:
+    """Have the $yndicate bot DM the access code straight to the member. Returns a status note for the flash."""
+    import discord
+    b = discord_bot.bot
+    if not b.is_ready():
+        return "The bot is offline, so I couldn't DM it - copy the code above and send it yourself."
+    guild = b.get_guild(gid) if gid else None
+    target = guild.get_member(uid) if guild is not None else None
+    if target is None:
+        try:
+            target = await (guild.fetch_member(uid) if guild is not None else b.fetch_user(uid))
+        except (discord.NotFound, discord.HTTPException):
+            return "That member isn't reachable, so I couldn't DM them - copy the code above and send it yourself."
+    e = discord.Embed(
+        title="Your access code",
+        description=(f"**{code}**\n\nGo to the server, tap **Redeem code**, and paste this in. It works once, "
+                     "only for your account, and expires in 3 minutes. Don't share it."),
+        color=0x2747C7)
+    e.set_author(name="$yndicate")
+    try:
+        await target.send(embed=e)
+        return "The $yndicate bot DMed the code to the member."
+    except discord.Forbidden:
+        return "I couldn't DM them (their DMs are closed). Copy the code above and send it yourself."
+    except discord.HTTPException:
+        return "Couldn't DM the code right now. Copy the code above and send it yourself."
+
+
 async def codes_new(request):
     form, resp = await guarded_post(request)
     if resp:
@@ -412,7 +440,8 @@ async def codes_new(request):
         return redirect(f"/codes?guild_id={gid}" if gid else "/codes")
     code = await run(security.new_access_code_sync, label, gid, for_uid)
     request.session["new_code"] = code
-    flash(request, "New access code created for that member. Copy it now and send it - it works once, for them only.")
+    dm_note = await _dm_access_code(gid, for_uid, code)
+    flash(request, "New access code created. " + dm_note)
     return redirect(f"/codes?guild_id={gid}" if gid else "/codes")
 
 
