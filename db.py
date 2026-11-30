@@ -835,6 +835,18 @@ def delete_access_code(code_id: int) -> None:
             s.delete(row)
 
 
+def unused_code_exists_for(guild_id: int, for_uid: int) -> bool:
+    """True if this Discord user already has an unused code (to avoid duplicates)."""
+    if not for_uid:
+        return False
+    with Session() as s:
+        q = select(func.count()).select_from(AccessCode).where(
+            AccessCode.for_uid == for_uid, AccessCode.used_at.is_(None))
+        if guild_id:
+            q = q.where(AccessCode.guild_id == guild_id)
+        return (s.scalar(q) or 0) > 0
+
+
 def access_code_counts(guild_id: int | None = None) -> dict:
     with Session() as s:
         q = select(AccessCode)

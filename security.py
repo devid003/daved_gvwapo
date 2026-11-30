@@ -271,6 +271,9 @@ def redeem_access_code_sync(code: str, uid: int, name: str, guild_id: int):
     norm = normalize_access_code(code)
     if len(norm) < 8:
         return (False, "Enter the full code the admin gave you (for example SYND-7K3P-9QXM-4T2R).", 0)
+    # One redemption per member: if they already have access, don't let them use another code.
+    if uid not in discord_bot.OWNER_IDS and db.is_registered_approved(guild_id, uid):
+        return (False, "You already have access - you don't need to redeem another code.", 0)
     ch = _hash_code(norm)
     status = db.redeem_access_code(ch, uid, name, max_age_seconds=ACCESS_CODE_TTL)
     if status == "wrong_user":

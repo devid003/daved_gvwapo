@@ -404,6 +404,12 @@ async def codes_new(request):
     if not for_uid:
         flash(request, "Enter the member's Discord User ID (a 17-20 digit number) so the code only works for them.")
         return redirect(f"/codes?guild_id={gid}" if gid else "/codes")
+    if gid and await run(db.is_registered_approved, gid, for_uid):
+        flash(request, "That member already has access. Reset them first if you want to re-issue a code.")
+        return redirect(f"/codes?guild_id={gid}")
+    if await run(db.unused_code_exists_for, gid or None, for_uid):
+        flash(request, "That member already has an unused code. Delete it first if you want a new one.")
+        return redirect(f"/codes?guild_id={gid}" if gid else "/codes")
     code = await run(security.new_access_code_sync, label, gid, for_uid)
     request.session["new_code"] = code
     flash(request, "New access code created for that member. Copy it now and send it - it works once, for them only.")
