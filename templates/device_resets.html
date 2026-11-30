@@ -47,6 +47,19 @@
 </section>
 
 <section class="panel">
+  <div class="panel-head"><div><h2>Link website account to Discord</h2><p>Use this when a member's reset request says no website account is linked.</p></div><span class="badge">Admin only</span></div>
+  <div class="panel-body">
+    <form method="post" action="/device-resets/link-account" style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="guild_id" value="{{ gid }}">
+      <label class="field" style="margin:0">Exact website username<input type="text" name="username" maxlength="40" placeholder="Member's website username" required></label>
+      <label class="field" style="margin:0">Discord User ID<input type="text" name="discord_id" placeholder="Copy ID from Discord" inputmode="numeric" pattern="[0-9]{15,22}" required></label>
+      <button class="btn primary">Link account</button>
+    </form>
+    <p class="muted small" style="margin:10px 0 0">Verify both details belong to the same member. Discord IDs already linked to another account are rejected.</p>
+  </div>
+</section>
+
+<section class="panel">
   <div class="panel-head"><div><h2>Requests</h2><p>{{ items|length }} most recent.</p></div><span class="badge">Latest</span></div>
   <div class="panel-body">
     {% if items %}
