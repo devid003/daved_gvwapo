@@ -216,6 +216,10 @@ async def on_interaction(interaction: discord.Interaction):
         import verify
         await verify.on_component(interaction, _cid)
         return
+    if _cid.startswith("fbk:"):
+        import feedback
+        await feedback.on_component(interaction, _cid)
+        return
     if interaction.type != discord.InteractionType.component:
         return
     cid = str((interaction.data or {}).get("custom_id", ""))

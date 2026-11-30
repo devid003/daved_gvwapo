@@ -272,6 +272,21 @@ class LessonFeedback(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
 
+class Feedback(Base):
+    """General feedback / concerns from members (website or Discord), emailed to the owner."""
+    __tablename__ = "feedback"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    source: Mapped[str] = mapped_column(String(16), default="web")       # "web" or "discord"
+    who: Mapped[str] = mapped_column(String(120), default="")            # username or discord tag
+    who_id: Mapped[str] = mapped_column(String(32), default="")          # discord user id, if any
+    guild_id: Mapped[int] = mapped_column(BigInteger, default=0)
+    category: Mapped[str] = mapped_column(String(40), default="")        # optional topic
+    message: Mapped[str] = mapped_column(Text, default="")
+    contact: Mapped[str] = mapped_column(String(254), default="")        # optional email they leave
+    emailed: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
 class ImageGen(Base):
     """One image a member made with the tutorials page image generator."""
     __tablename__ = "image_gens"
@@ -1175,6 +1190,37 @@ def feedback_counts() -> dict:
 def delete_feedback(fid: int) -> None:
     with Session.begin() as s:
         f = s.get(LessonFeedback, fid)
+        if f:
+            s.delete(f)
+
+
+# ---------- general feedback / concerns (website + Discord) ----------
+def add_feedback(source: str, who: str, message: str, who_id: str = "", guild_id: int = 0,
+                 category: str = "", contact: str = "", emailed: bool = False) -> int:
+    with Session.begin() as s:
+        f = Feedback(source=(source or "web")[:16], who=(who or "")[:120], who_id=(who_id or "")[:32],
+                     guild_id=guild_id or 0, category=(category or "")[:40], message=(message or "")[:4000],
+                     contact=(contact or "")[:254], emailed=bool(emailed), created_at=utcnow())
+        s.add(f)
+        s.flush()
+        return f.id
+
+
+def mark_feedback_emailed(fid: int, ok: bool = True) -> None:
+    with Session.begin() as s:
+        f = s.get(Feedback, fid)
+        if f:
+            f.emailed = bool(ok)
+
+
+def list_general_feedback(limit: int = 100) -> list:
+    with Session() as s:
+        return list(s.scalars(select(Feedback).order_by(Feedback.created_at.desc()).limit(limit)))
+
+
+def delete_general_feedback(fid: int) -> None:
+    with Session.begin() as s:
+        f = s.get(Feedback, fid)
         if f:
             s.delete(f)
 

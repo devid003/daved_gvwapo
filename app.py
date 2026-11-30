@@ -41,6 +41,8 @@ import antinuke  # noqa: E402  (stops someone from wrecking the server fast)
 import prompt_commands  # noqa: E402,F401  (adds /ghibli, /cooking, ... commands)
 import tickets  # noqa: E402,F401  (support tickets: panel, AI first reply, mod notify)
 import verify  # noqa: E402,F401  (David_5522 Verifier: verify -> DM code -> redeem -> role)
+import feedback  # noqa: E402,F401  ($yndicate feedback: panel -> modal -> save + email owner)
+import mailer  # noqa: E402  (sends feedback email via Resend HTTP API, SMTP fallback)
 import prompts as promptlib  # noqa: E402
 import daily_word  # noqa: E402  (motivation + Bible verse at 6 AM, 3 PM, 10 PM)
 import autoedit  # noqa: E402  (Auto edit: whole videos from a niche, for members the owner picks)
@@ -86,6 +88,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
                      "/tickets", "/tickets/save", "/tickets/ai/save", "/members/set",
                      "/codes", "/codes/new", "/codes/delete", "/codes/panel", "/codes/panel/remove",
                      "/verify", "/verify/save", "/verify/panel", "/verify/panel/remove", "/verify/generate",
+                     "/feedback", "/feedback/save", "/feedback/panel", "/feedback/panel/remove", "/feedback/delete",
                      "/image/toggle", "/maintenance/toggle", "/uploads", "/antinuke",
                      "/antinuke/save", "/links", "/links/save", "/links/invites",
                      "/unsent", "/unsent/save", "/unsent/channel", "/status",
@@ -4260,6 +4263,140 @@ def lesson_feedback() -> dict:
 
 
 templates.env.globals["lesson_feedback"] = lesson_feedback
+
+
+# ---------- general feedback / concerns (website form + Discord panel) ----------
+async def watch_feedback_send(request):
+    """A member sends general feedback/concern from the tutorials page: saved + emailed to the owner."""
+    if not member_authed(request):
+        return JSONResponse({"ok": False}, status_code=401)
+    username = request.session.get("member")
+    if await _member_access(username):
+        return JSONResponse({"ok": False}, status_code=401)
+    if not _same_site_json(request):
+        return JSONResponse({"ok": False, "msg": "Bad request."}, status_code=400)
+    if _too_many("sendfb:" + username, limit=6, window=300):
+        return JSONResponse({"ok": False, "msg": "You've sent a few already. Try again in a few minutes."},
+                            status_code=429)
+    body = await request.body()
+    if len(body) > 6000:
+        return JSONResponse({"ok": False, "msg": "That's too long."}, status_code=413)
+    try:
+        data = json.loads(body)
+        if not isinstance(data, dict):
+            raise ValueError
+    except ValueError:
+        return JSONResponse({"ok": False, "msg": "Bad request."}, status_code=400)
+    msg = " ".join(str(data.get("message", "")).split())[:2000]
+    if len(msg) < 3:
+        return JSONResponse({"ok": False, "msg": "Type your feedback first."}, status_code=400)
+    category = str(data.get("category", "")).strip()[:40]
+    contact = str(data.get("contact", "")).strip()[:254]
+    fid = await run(db.add_feedback, "web", username, msg, "", 0, category, contact, False)
+    subject = f"[Feedback] {category or 'General'} from {username}"
+    text = ("New feedback from the website\n\n"
+            f"From: {username}\nCategory: {category or '(none)'}\nReply-to: {contact or '(none given)'}\n\n{msg}")
+    ok, _err = await mailer.send_feedback_email(subject, text)
+    if ok and fid:
+        await run(db.mark_feedback_emailed, fid, True)
+    return JSONResponse({"ok": True, "msg": "Thanks! Your feedback was sent to the team."})
+
+
+async def feedback_page(request):
+    if not authed(request):
+        return redirect("/login")
+    rows = await run(db.list_general_feedback, 150)
+    data = await run(db.overview)
+    servers = data["servers"]
+    gid = parse_id(request.query_params.get("guild_id")) or (servers[0].guild_id if servers else 0)
+    items = [{"id": f.id, "source": f.source, "who": f.who, "who_id": f.who_id,
+              "category": f.category, "message": f.message, "contact": f.contact,
+              "emailed": f.emailed, "when": _ago(f.created_at)} for f in rows]
+    return templates.TemplateResponse(request=request, name="feedback.html", context={
+        "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
+        "servers": servers, "gid": gid,
+        "channel": await run(db.get_setting, f"fbk_channel:{gid}", "") if gid else "",
+        "panel_posted": bool(await run(db.get_setting, f"fbk_panel_msg:{gid}", "")) if gid else False,
+        "items": items, "email_to": mailer.FEEDBACK_TO, "email_provider": mailer.provider(),
+        "nav_path": "/feedback",
+    })
+
+
+async def feedback_channel_save(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    if gid:
+        ch = str(form.get("channel", "")).strip()
+        await run(db.set_setting, f"fbk_channel:{gid}", ch if ch.isdigit() else "")
+        flash(request, "Feedback settings saved.")
+    return redirect(f"/feedback?guild_id={gid}" if gid else "/feedback")
+
+
+async def _remove_feedback_panel(gid: int) -> None:
+    raw = (await run(db.get_setting, f"fbk_panel_msg:{gid}", "")) if gid else ""
+    if "|" in raw:
+        ch_id, _, msg_id = raw.partition("|")
+        try:
+            ch = discord_bot.bot.get_channel(int(ch_id))
+            if ch is not None:
+                msg = await ch.fetch_message(int(msg_id))
+                await msg.delete()
+        except Exception:
+            pass
+    await run(db.set_setting, f"fbk_panel_msg:{gid}", "")
+
+
+async def feedback_panel_post(request):
+    import discord
+    import feedback as fbmod
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    b = discord_bot.bot
+    if not b.is_ready():
+        flash(request, "The bot is not connected to Discord yet. Try again in a moment.")
+        return redirect(f"/feedback?guild_id={gid}" if gid else "/feedback")
+    cid = (await run(db.get_setting, f"fbk_channel:{gid}", "")) if gid else ""
+    ch = b.get_channel(int(cid)) if cid.isdigit() else None
+    if ch is None or getattr(ch, "guild", None) is None:
+        flash(request, "Set a valid panel channel ID and Save first.")
+        return redirect(f"/feedback?guild_id={gid}" if gid else "/feedback")
+    await _remove_feedback_panel(gid)
+    e, v = fbmod.panel_message()
+    try:
+        msg = await ch.send(embed=e, view=v)
+    except (discord.Forbidden, discord.HTTPException):
+        flash(request, f"The bot can't post in #{ch.name}. Give it Send Messages and Embed Links there.")
+        return redirect(f"/feedback?guild_id={gid}")
+    await run(db.set_setting, f"fbk_panel_msg:{gid}", f"{ch.id}|{msg.id}")
+    flash(request, f"Feedback panel posted in #{ch.name}.")
+    return redirect(f"/feedback?guild_id={gid}")
+
+
+async def feedback_panel_remove(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    if gid:
+        await _remove_feedback_panel(gid)
+        flash(request, "Feedback panel removed.")
+    return redirect(f"/feedback?guild_id={gid}" if gid else "/feedback")
+
+
+async def feedback_delete(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    fid = parse_int(form.get("id"))
+    if fid:
+        await run(db.delete_general_feedback, fid)
+        flash(request, "Feedback deleted.")
+    gid = parse_id(form.get("guild_id")) or 0
+    return redirect(f"/feedback?guild_id={gid}" if gid else "/feedback")
 templates.env.globals["feedback_counts"] = db.feedback_counts
 
 
@@ -4795,6 +4932,11 @@ app = Starlette(
         Route("/verify/panel", verify_panel_post, methods=["POST"]),
         Route("/verify/panel/remove", verify_panel_remove, methods=["POST"]),
         Route("/verify/generate", verify_generate_code, methods=["POST"]),
+        Route("/feedback", feedback_page),
+        Route("/feedback/save", feedback_channel_save, methods=["POST"]),
+        Route("/feedback/panel", feedback_panel_post, methods=["POST"]),
+        Route("/feedback/panel/remove", feedback_panel_remove, methods=["POST"]),
+        Route("/feedback/delete", feedback_delete, methods=["POST"]),
         Route("/members/set", members_set, methods=["POST"]),
         Route("/image/toggle", image_toggle, methods=["POST"]),
         Route("/maintenance/toggle", maintenance_toggle, methods=["POST"]),
@@ -4882,6 +5024,7 @@ app = Starlette(
         Route("/watch/go/{token}", magic_login_page),
         Route("/watch/go/{token}", magic_login_submit, methods=["POST"]),
         Route("/watch/feedback", watch_feedback, methods=["GET", "POST"]),
+        Route("/watch/sendfeedback", watch_feedback_send, methods=["POST"]),
         Route("/viewers/feedback/delete", feedback_delete, methods=["POST"]),
         Route("/watch/imagine", watch_imagine, methods=["POST"]),
         Route("/watch/chat", watch_chat, methods=["POST"]),
