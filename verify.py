@@ -59,6 +59,13 @@ def _store_code(gid: int, uid: int, code: str) -> None:
     db.set_setting(_pend_key(gid, uid), f"{code}|{int(time.time()) + CODE_TTL}")
 
 
+def create_admin_code(gid: int, uid: int) -> str:
+    """Create a one-time code bound to this exact Discord user and server."""
+    code = _new_code()
+    _store_code(gid, uid, code)
+    return code
+
+
 def _check_code(gid: int, uid: int, typed: str) -> bool:
     """True if the typed code matches the DM'd one and has not expired. Consumes it either way on success."""
     raw = db.get_setting(_pend_key(gid, uid), "")
