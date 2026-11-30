@@ -14,7 +14,7 @@ This folder contains an isolated, login-only preview application. It does not im
 Required for this checkpoint:
 
 - `ADMIN_PASSWORD`
-- `SECRET_KEY` (stable value; do not rotate between deployments)
+- `SECRET_KEY` (stable value; do not rotate between deployments)\n- `ADMIN_PATH` (a long, random, private URL path; do not reuse the previously exposed path)
 
 This checkpoint does not connect to PostgreSQL. Do not add the production `DATABASE_URL` to this preview project until database-backed routes are migrated and isolated.
 
