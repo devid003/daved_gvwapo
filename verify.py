@@ -110,11 +110,15 @@ class _CodeModal(discord.ui.Modal):
         if not ok:
             await interaction.followup.send(
                 "That code is wrong or expired. Tap **Verify** to get a fresh one.", ephemeral=True)
+            await _send_verification_log(interaction, "FAILED", "Invalid, expired, or account-mismatched code.")
             return
-        await interaction.followup.send(await _grant_role(interaction), ephemeral=True)
+        result = await _grant_role(interaction)
+        await interaction.followup.send(result, ephemeral=True)
         rid = await run(role_id, interaction.guild_id)
         role = interaction.guild.get_role(rid) if (rid and interaction.guild) else None
         got_role = role is not None and role in getattr(interaction.user, "roles", [])
+        details = "Role: " + (role.name if role else "Not configured") + " | " + result
+        await _send_verification_log(interaction, "SUCCESS" if got_role else "FAILED", details)
         await _notify_owner(interaction.guild, interaction.user, got_role)
 
 
@@ -133,6 +137,31 @@ async def _grant_role(interaction: discord.Interaction) -> str:
     except discord.HTTPException:
         return "You're verified, but something went wrong giving the role. Try again or tell the admin."
 
+
+async def _send_verification_log(interaction: discord.Interaction, status: str, details: str) -> None:
+    """Send a redemption audit event to the dashboard-configured channel."""
+    guild = interaction.guild
+    if guild is None:
+        return
+    cid = await run(_get_id, "vrf_log_channel", guild.id)
+    if not cid:
+        return
+    channel = bot.get_channel(cid)
+    if channel is None:
+        try:
+            channel = await bot.fetch_channel(cid)
+        except (discord.Forbidden, discord.HTTPException, discord.NotFound):
+            log.warning("Verifier log channel %s is unavailable", cid)
+            return
+    color = 0x1F9D4D if status == "SUCCESS" else 0xD64545
+    embed = discord.Embed(title="Verification " + status, color=color,
+        description="**Member:** {} (`{}`)\\n**Server:** {} (`{}`)\\n**Result:** {}\\n**Details:** {}".format(interaction.user.mention, interaction.user.id, guild.name, guild.id, status, details[:900]))
+    embed.set_author(name=BRAND)
+    embed.timestamp = discord.utils.utcnow()
+    try:
+        await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+    except (discord.Forbidden, discord.HTTPException):
+        log.exception("Could not send verifier audit event to channel %s", cid)
 
 async def _notify_owner(guild, member, got_role: bool) -> None:
     """DM the owner(s) that a member just redeemed their verification code."""
