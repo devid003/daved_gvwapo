@@ -8,15 +8,21 @@
   <div class="panel-head"><div><h2>Email delivery</h2><p>Where new feedback is sent by email.</p></div><span class="badge">{{ 'Active' if email_provider else 'Not set up' }}</span></div>
   <div class="panel-body">
     {% if email_provider %}
-    <p class="muted small" style="margin:0">Feedback is emailed to <b>{{ email_to }}</b> using <b>{{ email_provider|capitalize }}</b>. Every submission is also saved below even if an email fails.</p>
+    <p class="muted small" style="margin:0 0 10px">Feedback is emailed to <b>{{ email_to }}</b> using <b>{{ email_provider|capitalize }}</b>. Every submission is also saved below even if an email fails.</p>
+    <p class="muted small" style="margin:0 0 10px"><b>Not getting emails?</b> With Resend's free <code>onboarding@resend.dev</code> sender you can only email the address your Resend account was created with. Make sure you signed up at resend.com using <b>{{ email_to }}</b> &mdash; or verify your own domain in Resend. Also check your <b>Spam</b> folder. Use the test button below to see the exact result.</p>
     {% else %}
     <p class="muted small" style="margin:0 0 8px">Email isn't set up yet, so feedback is <b>saved here only</b> (nothing is lost). To also get it in your inbox at <b>{{ email_to }}</b>:</p>
-    <ol class="muted small" style="margin:0;padding-left:18px;line-height:1.7">
-      <li>Sign up free at <a href="https://resend.com" target="_blank" rel="noopener noreferrer">resend.com</a> using {{ email_to }}.</li>
+    <ol class="muted small" style="margin:0 0 10px;padding-left:18px;line-height:1.7">
+      <li>Sign up free at <a href="https://resend.com" target="_blank" rel="noopener noreferrer">resend.com</a> <b>using {{ email_to }}</b> (important &mdash; the free sender only emails your own address).</li>
       <li>Create an <b>API Key</b> and copy it (starts with <code>re_</code>).</li>
       <li>On Render, add an environment variable <code>RESEND_API_KEY</code> with that value, then redeploy.</li>
     </ol>
     {% endif %}
+    <form method="post" action="/feedback/test" style="margin:0">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="guild_id" value="{{ gid }}">
+      <button class="btn primary">Send test email to {{ email_to }}</button>
+    </form>
   </div>
 </section>
 

@@ -88,7 +88,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
                      "/tickets", "/tickets/save", "/tickets/ai/save", "/members/set",
                      "/codes", "/codes/new", "/codes/delete", "/codes/panel", "/codes/panel/remove",
                      "/verify", "/verify/save", "/verify/panel", "/verify/panel/remove", "/verify/generate",
-                     "/feedback", "/feedback/save", "/feedback/panel", "/feedback/panel/remove", "/feedback/delete",
+                     "/feedback", "/feedback/save", "/feedback/panel", "/feedback/panel/remove", "/feedback/delete", "/feedback/test",
                      "/image/toggle", "/maintenance/toggle", "/uploads", "/antinuke",
                      "/antinuke/save", "/links", "/links/save", "/links/invites",
                      "/unsent", "/unsent/save", "/unsent/channel", "/status",
@@ -4387,7 +4387,7 @@ async def feedback_panel_remove(request):
     return redirect(f"/feedback?guild_id={gid}" if gid else "/feedback")
 
 
-async def feedback_delete(request):
+async def general_feedback_delete(request):
     form, resp = await guarded_post(request)
     if resp:
         return resp
@@ -4397,6 +4397,26 @@ async def feedback_delete(request):
         flash(request, "Feedback deleted.")
     gid = parse_id(form.get("guild_id")) or 0
     return redirect(f"/feedback?guild_id={gid}" if gid else "/feedback")
+
+
+async def feedback_test(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    back = f"/feedback?guild_id={gid}" if gid else "/feedback"
+    if not mailer.provider():
+        flash(request, "No email provider is set. Add RESEND_API_KEY on Render and redeploy, then test again.")
+        return redirect(back)
+    ok, err = await mailer.send_feedback_email(
+        "Test email from your feedback system",
+        "This is a test from your $yndicate feedback system.\n\nIf you received this, email delivery is working.")
+    if ok:
+        flash(request, f"Test email sent to {mailer.FEEDBACK_TO}. Check your inbox AND Spam/Promotions. "
+                       "If it landed in Spam, open it and tap 'Not spam' so future ones arrive normally.")
+    else:
+        flash(request, f"Email could NOT be sent. Exact error: {err}")
+    return redirect(back)
 templates.env.globals["feedback_counts"] = db.feedback_counts
 
 
@@ -4936,7 +4956,8 @@ app = Starlette(
         Route("/feedback/save", feedback_channel_save, methods=["POST"]),
         Route("/feedback/panel", feedback_panel_post, methods=["POST"]),
         Route("/feedback/panel/remove", feedback_panel_remove, methods=["POST"]),
-        Route("/feedback/delete", feedback_delete, methods=["POST"]),
+        Route("/feedback/delete", general_feedback_delete, methods=["POST"]),
+        Route("/feedback/test", feedback_test, methods=["POST"]),
         Route("/members/set", members_set, methods=["POST"]),
         Route("/image/toggle", image_toggle, methods=["POST"]),
         Route("/maintenance/toggle", maintenance_toggle, methods=["POST"]),
