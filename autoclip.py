@@ -79,9 +79,9 @@ def _audio_activity(source: Path, duration: float) -> list:
         return [(0.0, duration)]
     log = scan.stderr or ""
     silences = []
-    for match in re.finditer(r"silence_start:\s*([0-9]+(?:\\.[0-9]+)?)", log):
+    for match in re.finditer(r"silence_start:\s*([0-9]+(?:\.[0-9]+)?)", log):
         silences.append((float(match.group(1)), None))
-    ends = [float(x) for x in re.findall(r"silence_end:\s*([0-9]+(?:\\.[0-9]+)?)", log)]
+    ends = [float(x) for x in re.findall(r"silence_end:\s*([0-9]+(?:\.[0-9]+)?)", log)]
     intervals = []
     cursor = 0.0
     for index, (start, _) in enumerate(silences):
@@ -107,7 +107,7 @@ def _highlight_starts(source: Path, duration: float, clip_seconds: int) -> list:
          "-f", "null", "-"],
         capture_output=True, text=True, timeout=150
     )
-    cuts = [float(x) for x in re.findall(r"pts_time:([0-9]+(?:\\.[0-9]+)?)", scan.stderr or "")]
+    cuts = [float(x) for x in re.findall(r"pts_time:([0-9]+(?:\.[0-9]+)?)", scan.stderr or "")]
     active = _audio_activity(source, duration)
     length = min(float(clip_seconds), duration)
     if duration <= length:
