@@ -35,11 +35,10 @@
     </form>
     {% endif %}
     <p class="muted small" style="margin:0 0 12px">Enable Developer Mode in Discord, then right-click the member and choose <b>Copy ID</b>. The code will only work for that account.</p>
-    <form method="post" action="/codes/new" style="display:grid;grid-template-columns:1fr 1fr auto;gap:12px;align-items:end">
+    <form method="post" action="/codes/new" style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:end">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="guild_id" value="{{ gid }}">
       <label class="field" style="margin:0">Member's Discord User ID<input type="text" name="user_id" inputmode="numeric" pattern="[0-9]{15,22}" placeholder="Right-click the member -> Copy ID" required></label>
-      <label class="field" style="margin:0">Note (optional)<input type="text" name="label" maxlength="80" placeholder="Leave blank - uses their Discord name automatically"></label>
       <button class="btn primary">Generate code</button>
     </form>
   </div>
@@ -70,7 +69,7 @@
         <tbody>
         {% for c in codes %}
           <tr style="border-top:1px solid var(--line)">
-            <td style="padding:8px">{{ c.label or '-' }}</td>
+            <td style="padding:8px">{{ c.used_by_name if c.used_at and c.used_by_name else (c.label or '-') }}</td>
             <td style="padding:8px"><code>{{ c.for_uid or '-' }}</code></td>
             <td style="padding:8px">{% if c.used_at %}<span class="badge off">Used</span>{% elif c.id in expired_ids %}<span class="badge off">Expired</span>{% else %}<span class="badge live">Unused</span>{% endif %}</td>
             <td style="padding:8px">{% if c.used_by_name %}{{ c.used_by_name }}{% if c.used_by_number %} <b>ID{{ '%04d' % c.used_by_number }}</b>{% endif %}{% else %}-{% endif %}</td>
