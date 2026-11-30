@@ -498,7 +498,7 @@ async def codes_panel_remove(request):
 
 
 # ---------- verification bot (David_5522 Verifier) ----------
-async def verify_page(request):
+async def verifier_page(request):
     if not authed(request):
         return redirect("/login")
     data = await run(db.overview)
@@ -2138,7 +2138,7 @@ async def verify_page(request):
     token = request.path_params.get("token", "")
     req = await run(security.join_for_token_sync, token)
     guild = discord_bot.bot.get_guild(req.guild_id) if req else None
-    resp = templates.TemplateResponse(request=request, name="verify.html", context={
+    resp = templates.TemplateResponse(request=request, name="device_verify.html", context={
         "valid": req is not None, "server": guild.name if guild else "the server",
     })
     if not request.cookies.get("dbv"):
@@ -4714,7 +4714,7 @@ app = Starlette(
         Route("/codes/delete", codes_delete, methods=["POST"]),
         Route("/codes/panel", codes_panel_post, methods=["POST"]),
         Route("/codes/panel/remove", codes_panel_remove, methods=["POST"]),
-        Route("/verify", verify_page),
+        Route("/verify", verifier_page),
         Route("/verify/save", verify_save, methods=["POST"]),
         Route("/verify/panel", verify_panel_post, methods=["POST"]),
         Route("/verify/panel/remove", verify_panel_remove, methods=["POST"]),

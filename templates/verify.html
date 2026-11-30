@@ -1,19 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Verification
-<section class="panel">
-  <div class="panel-head"><div><h2>Generate member verification code</h2><p>Create a one-time code and deliver it privately through David_5522 Verifier.</p></div><span class="badge">Admin only</span></div>
-  <div class="panel-body">
-    <p class="muted small">The code is tied to the exact Discord User ID below. Other accounts cannot redeem it. Codes expire after 10 minutes and can only be used once.</p>
-    <form method="post" action="/verify/generate" style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:end">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="guild_id" value="{{ gid }}">
-      <label class="field" style="margin:0">Recipient Discord User ID<input type="text" name="user_id" placeholder="Enter the member's Discord User ID" inputmode="numeric" pattern="[0-9]{15,22}" required></label>
-      <button class="btn primary">Generate &amp; DM code</button>
-    </form>
-    <p class="muted small" style="margin:12px 0 0">Save the @Hustler role above first. The member must be in the selected server and allow direct messages from server members.</p>
-  </div>
-</section>
-{% endblock %}
+{% block title %}Verification{% endblock %}
 {% block content %}
 <div class="head"><div><h1>Verification</h1><p>A Verify button that DMs a one-time code. The member redeems the code and gets your role. Every message shows as <b>David_5522 Verifier</b>.</p></div></div>
 {% if flash %}<div class="flash" role="status">{{ flash }}</div>{% endif %}
@@ -38,6 +24,20 @@
       <label class="field" style="margin:0">Role to grant (ID)<input type="text" name="role" value="{{ role }}" placeholder="e.g. the @Hustler role ID" inputmode="numeric"></label>
       <button class="btn primary">Save</button>
     </form>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><div><h2>Generate member verification code</h2><p>Create a one-time code and DM it privately through David_5522 Verifier.</p></div><span class="badge">Admin only</span></div>
+  <div class="panel-body">
+    <p class="muted small" style="margin:0 0 12px">The code is tied to the exact Discord User ID below - other accounts can't redeem it. Codes expire after 10 minutes and work once. Save the role above first.</p>
+    <form method="post" action="/verify/generate" style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:end">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="guild_id" value="{{ gid }}">
+      <label class="field" style="margin:0">Recipient Discord User ID<input type="text" name="user_id" placeholder="Right-click the member -> Copy ID" inputmode="numeric" pattern="[0-9]{15,22}" required></label>
+      <button class="btn primary">Generate &amp; DM code</button>
+    </form>
+    <p class="muted small" style="margin:12px 0 0">The member must be in the selected server and allow direct messages from server members.</p>
   </div>
 </section>
 
