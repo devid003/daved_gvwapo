@@ -43,6 +43,7 @@ import tickets  # noqa: E402,F401  (support tickets: panel, AI first reply, mod 
 import verify  # noqa: E402,F401  (David_5522 Verifier: verify -> DM code -> redeem -> role)
 import feedback  # noqa: E402,F401  ($yndicate feedback: panel -> modal -> save + email owner)
 import mailer  # noqa: E402  (sends feedback email via Resend HTTP API, SMTP fallback)
+import devreset  # noqa: E402,F401  (device-reset: request panel -> dashboard -> code redeem)
 import prompts as promptlib  # noqa: E402
 import daily_word  # noqa: E402  (motivation + Bible verse at 6 AM, 3 PM, 10 PM)
 import autoedit  # noqa: E402  (Auto edit: whole videos from a niche, for members the owner picks)
@@ -89,6 +90,8 @@ class MaintenanceGate(BaseHTTPMiddleware):
                      "/codes", "/codes/new", "/codes/delete", "/codes/panel", "/codes/panel/remove",
                      "/verify", "/verify/save", "/verify/panel", "/verify/panel/remove", "/verify/generate",
                      "/feedback", "/feedback/save", "/feedback/panel", "/feedback/panel/remove", "/feedback/delete", "/feedback/test",
+                     "/device-resets", "/device-resets/save", "/device-resets/panel", "/device-resets/panel/remove",
+                     "/device-resets/reset", "/device-resets/send-code", "/device-resets/delete",
                      "/image/toggle", "/maintenance/toggle", "/uploads", "/antinuke",
                      "/antinuke/save", "/links", "/links/save", "/links/invites",
                      "/unsent", "/unsent/save", "/unsent/channel", "/status",
@@ -4451,6 +4454,184 @@ async def feedback_test(request):
 templates.env.globals["feedback_counts"] = db.feedback_counts
 
 
+# ---------- device resets (Discord request panel -> dashboard -> code redeem) ----------
+async def device_resets_page(request):
+    if not authed(request):
+        return redirect("/login")
+    data = await run(db.overview)
+    servers = data["servers"]
+    gid = parse_id(request.query_params.get("guild_id")) or (servers[0].guild_id if servers else 0)
+    rows = await run(db.list_device_reset_requests, 150)
+    items = []
+    for r in rows:
+        locked = await run(db.device_locked, r.username) if r.username else False
+        items.append({"id": r.id, "discord_id": r.discord_id, "discord_name": r.discord_name,
+                      "username": r.username, "status": r.status, "locked": locked, "when": _ago(r.created_at)})
+    return templates.TemplateResponse(request=request, name="device_resets.html", context={
+        "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
+        "servers": servers, "gid": gid,
+        "channel": await run(db.get_setting, f"dvr_channel:{gid}", "") if gid else "",
+        "panel_posted": bool(await run(db.get_setting, f"dvr_panel_msg:{gid}", "")) if gid else False,
+        "items": items, "nav_path": "/device-resets",
+    })
+
+
+def _dvr_back(gid: int) -> str:
+    return f"/device-resets?guild_id={gid}" if gid else "/device-resets"
+
+
+async def device_reset_now(request):
+    import discord
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    back = _dvr_back(gid)
+    uid = parse_id(form.get("discord_id")) or 0
+    rid = parse_int(form.get("id"))
+    if not uid and rid:
+        req = await run(db.get_device_reset_request, rid)
+        uid = req.discord_id if req else 0
+    if not uid:
+        flash(request, "Enter a valid Discord User ID.")
+        return redirect(back)
+    wu = await run(db.get_web_user_by_discord, uid)
+    if wu is None:
+        flash(request, "No website account is linked to that Discord ID.")
+        return redirect(back)
+    await run(db.device_reset, wu.username)
+    await run(db.mark_device_requests_done, uid)
+    note = ""
+    b = discord_bot.bot
+    if b.is_ready():
+        try:
+            u = b.get_user(uid) or await b.fetch_user(uid)
+            e = discord.Embed(title="Device reset", color=0x2E7D32,
+                              description="Your device lock was reset by the admin. You can now log in on a new device.")
+            e.set_author(name="$yndicate Device Reset")
+            await u.send(embed=e)
+        except (discord.Forbidden, discord.HTTPException, discord.NotFound):
+            note = " (couldn't DM them)"
+    flash(request, f"Reset the device for {wu.username}." + note)
+    return redirect(back)
+
+
+async def device_reset_send_code(request):
+    import discord
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    back = _dvr_back(gid)
+    uid = parse_id(form.get("discord_id")) or 0
+    rid = parse_int(form.get("id"))
+    if not uid and rid:
+        req = await run(db.get_device_reset_request, rid)
+        uid = req.discord_id if req else 0
+    if not uid:
+        flash(request, "Enter a valid Discord User ID.")
+        return redirect(back)
+    b = discord_bot.bot
+    if not b.is_ready():
+        flash(request, "The bot isn't connected to Discord yet. Try again in a moment.")
+        return redirect(back)
+    code = await run(devreset.create_reset_code_sync, gid, uid)
+    try:
+        u = b.get_user(uid) or await b.fetch_user(uid)
+        e = discord.Embed(title="Your device-reset code", color=0x2747C7,
+                          description=f"**{code}**\n\nGo to the **Device Reset** panel, tap **Redeem reset code**, "
+                                      "and enter this. It expires in 15 minutes and works once.")
+        e.set_author(name="$yndicate Device Reset")
+        await u.send(embed=e)
+    except discord.Forbidden:
+        flash(request, "Couldn't DM that member. Ask them to allow server DMs, then try again.")
+        return redirect(back)
+    except (discord.HTTPException, discord.NotFound):
+        flash(request, "Discord couldn't deliver the DM. Please try again.")
+        return redirect(back)
+    if rid:
+        await run(db.set_device_reset_request_status, rid, "code_sent")
+    flash(request, "Reset code sent by DM. It expires in 15 minutes.")
+    return redirect(back)
+
+
+async def device_reset_delete(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    rid = parse_int(form.get("id"))
+    if rid:
+        await run(db.delete_device_reset_request, rid)
+        flash(request, "Request removed.")
+    return redirect(_dvr_back(gid))
+
+
+async def device_reset_channel_save(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    if gid:
+        ch = str(form.get("channel", "")).strip()
+        await run(db.set_setting, f"dvr_channel:{gid}", ch if ch.isdigit() else "")
+        flash(request, "Device-reset panel settings saved.")
+    return redirect(_dvr_back(gid))
+
+
+async def _remove_dvr_panel(gid: int) -> None:
+    raw = (await run(db.get_setting, f"dvr_panel_msg:{gid}", "")) if gid else ""
+    if "|" in raw:
+        ch_id, _, msg_id = raw.partition("|")
+        try:
+            ch = discord_bot.bot.get_channel(int(ch_id))
+            if ch is not None:
+                m = await ch.fetch_message(int(msg_id))
+                await m.delete()
+        except Exception:  # noqa: BLE001
+            pass
+    await run(db.set_setting, f"dvr_panel_msg:{gid}", "")
+
+
+async def device_reset_panel_post(request):
+    import discord
+    import devreset as dvmod
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    b = discord_bot.bot
+    if not b.is_ready():
+        flash(request, "The bot isn't connected to Discord yet. Try again in a moment.")
+        return redirect(_dvr_back(gid))
+    cid = (await run(db.get_setting, f"dvr_channel:{gid}", "")) if gid else ""
+    ch = b.get_channel(int(cid)) if cid.isdigit() else None
+    if ch is None or getattr(ch, "guild", None) is None:
+        flash(request, "Set a valid panel channel ID and Save first.")
+        return redirect(_dvr_back(gid))
+    await _remove_dvr_panel(gid)
+    e, v = dvmod.panel_message()
+    try:
+        msg = await ch.send(embed=e, view=v)
+    except (discord.Forbidden, discord.HTTPException):
+        flash(request, f"The bot can't post in #{ch.name}. Give it Send Messages and Embed Links there.")
+        return redirect(_dvr_back(gid))
+    await run(db.set_setting, f"dvr_panel_msg:{gid}", f"{ch.id}|{msg.id}")
+    flash(request, f"Device-reset panel posted in #{ch.name}.")
+    return redirect(_dvr_back(gid))
+
+
+async def device_reset_panel_remove(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    if gid:
+        await _remove_dvr_panel(gid)
+        flash(request, "Device-reset panel removed.")
+    return redirect(_dvr_back(gid))
+
+
 async def feedback_delete(request):
     form, resp = await guarded_post(request)
     if resp:
@@ -4989,6 +5170,13 @@ app = Starlette(
         Route("/feedback/panel/remove", feedback_panel_remove, methods=["POST"]),
         Route("/feedback/delete", general_feedback_delete, methods=["POST"]),
         Route("/feedback/test", feedback_test, methods=["POST"]),
+        Route("/device-resets", device_resets_page),
+        Route("/device-resets/save", device_reset_channel_save, methods=["POST"]),
+        Route("/device-resets/panel", device_reset_panel_post, methods=["POST"]),
+        Route("/device-resets/panel/remove", device_reset_panel_remove, methods=["POST"]),
+        Route("/device-resets/reset", device_reset_now, methods=["POST"]),
+        Route("/device-resets/send-code", device_reset_send_code, methods=["POST"]),
+        Route("/device-resets/delete", device_reset_delete, methods=["POST"]),
         Route("/members/set", members_set, methods=["POST"]),
         Route("/image/toggle", image_toggle, methods=["POST"]),
         Route("/maintenance/toggle", maintenance_toggle, methods=["POST"]),

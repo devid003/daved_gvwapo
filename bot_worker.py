@@ -37,6 +37,7 @@ import prompt_commands  # noqa: E402,F401
 import tickets  # noqa: E402,F401
 import verify  # noqa: E402,F401
 import feedback  # noqa: E402,F401
+import devreset  # noqa: E402,F401
 import prompts as promptlib  # noqa: E402
 import daily_word  # noqa: E402,F401
 import autoedit  # noqa: E402,F401

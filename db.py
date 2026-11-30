@@ -287,6 +287,18 @@ class Feedback(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
 
+class DeviceResetRequest(Base):
+    """A member's request (from the Discord panel) to have their one-device lock reset."""
+    __tablename__ = "device_reset_requests"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, default=0)
+    discord_id: Mapped[int] = mapped_column(BigInteger, index=True, default=0)
+    discord_name: Mapped[str] = mapped_column(String(200), default="")
+    username: Mapped[str] = mapped_column(String(40), default="")        # matched website account, if any
+    status: Mapped[str] = mapped_column(String(16), default="pending")   # pending / code_sent / done
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
 class ImageGen(Base):
     """One image a member made with the tutorials page image generator."""
     __tablename__ = "image_gens"
@@ -1148,6 +1160,68 @@ def get_web_user_by_discord(discord_user_id: int):
     with Session() as s:
         return s.scalars(select(WebUser).where(WebUser.discord_user_id == discord_user_id)
                          .order_by(WebUser.created_at)).first()
+
+
+def device_locked(username: str) -> bool:
+    """True if this website account currently has a device linked (locked)."""
+    with Session() as s:
+        d = s.scalars(select(MemberDevice).where(MemberDevice.username == username)).first()
+        return bool(d and d.token_hash)
+
+
+# ---------- device-reset requests (Discord panel -> dashboard) ----------
+def add_device_reset_request(guild_id: int, discord_id: int, discord_name: str, username: str = "") -> int:
+    """Create a pending request, or refresh the member's existing open one (no duplicates)."""
+    with Session.begin() as s:
+        r = s.scalars(select(DeviceResetRequest).where(DeviceResetRequest.discord_id == discord_id,
+                                                        DeviceResetRequest.status != "done")).first()
+        if r is None:
+            r = DeviceResetRequest(guild_id=guild_id or 0, discord_id=discord_id,
+                                   discord_name=(discord_name or "")[:200], username=(username or "")[:40],
+                                   status="pending", created_at=utcnow())
+            s.add(r)
+            s.flush()
+        else:
+            if discord_name:
+                r.discord_name = discord_name[:200]
+            if username:
+                r.username = username[:40]
+            r.status = "pending"
+            r.created_at = utcnow()
+        return r.id
+
+
+def list_device_reset_requests(limit: int = 100) -> list:
+    with Session() as s:
+        return list(s.scalars(select(DeviceResetRequest)
+                              .order_by(DeviceResetRequest.created_at.desc()).limit(limit)))
+
+
+def get_device_reset_request(rid: int):
+    with Session() as s:
+        return s.get(DeviceResetRequest, rid)
+
+
+def set_device_reset_request_status(rid: int, status: str) -> None:
+    with Session.begin() as s:
+        r = s.get(DeviceResetRequest, rid)
+        if r is not None:
+            r.status = (status or "pending")[:16]
+
+
+def mark_device_requests_done(discord_id: int) -> None:
+    """Close any open requests from this member (e.g. after their device is reset)."""
+    with Session.begin() as s:
+        for r in s.scalars(select(DeviceResetRequest).where(DeviceResetRequest.discord_id == discord_id,
+                                                            DeviceResetRequest.status != "done")):
+            r.status = "done"
+
+
+def delete_device_reset_request(rid: int) -> None:
+    with Session.begin() as s:
+        r = s.get(DeviceResetRequest, rid)
+        if r is not None:
+            s.delete(r)
 
 
 # ---------- lesson feedback ----------

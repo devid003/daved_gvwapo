@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Device Resets{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Device Resets</h1><p>Members ask to reset their one-device lock from the Discord panel. Reset it in one tap, or DM them a code so they can do it themselves.</p></div></div>
+{% if flash %}<div class="flash" role="status">{{ flash }}</div>{% endif %}
+
+<section class="panel">
+  <div class="panel-head"><div><h2>Discord panel</h2><p>Post a <b>Request device reset</b> + <b>Redeem reset code</b> panel into a channel.</p></div><span class="badge">Discord</span></div>
+  <div class="panel-body">
+    {% if servers %}
+    <form method="get" action="/device-resets" class="row" style="gap:10px;margin:0 0 14px">
+      <label class="field" style="margin:0">Server
+        <select name="guild_id" onchange="this.form.submit()">
+          {% for s in servers %}<option value="{{ s.guild_id }}" {{ 'selected' if s.guild_id == gid }}>{{ s.name or s.guild_id }}</option>{% endfor %}
+        </select>
+      </label>
+    </form>
+    {% endif %}
+    <p class="muted small" style="margin:0 0 12px">Enable Developer Mode in Discord, then right-click a channel and choose <b>Copy ID</b>.</p>
+    <form method="post" action="/device-resets/save" style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:end">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="guild_id" value="{{ gid }}">
+      <label class="field" style="margin:0">Panel channel ID<input type="text" name="channel" value="{{ channel }}" placeholder="Where the panel is posted" inputmode="numeric"></label>
+      <button class="btn primary">Save</button>
+    </form>
+    <form method="post" action="/device-resets/panel" class="row" style="gap:10px;margin-top:14px">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="guild_id" value="{{ gid }}">
+      <button class="btn primary">{{ 'Move / repost panel' if panel_posted else 'Post panel' }}</button>
+      {% if panel_posted %}<button class="btn" formaction="/device-resets/panel/remove">Remove</button>{% endif %}
+    </form>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><div><h2>Reset by Discord ID</h2><p>Reset someone straight away without waiting for a request.</p></div><span class="badge">Manual</span></div>
+  <div class="panel-body">
+    <form method="post" style="display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:end">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="guild_id" value="{{ gid }}">
+      <label class="field" style="margin:0">Member's Discord User ID<input type="text" name="discord_id" placeholder="Right-click the member -> Copy ID" inputmode="numeric" pattern="[0-9]{15,22}" required></label>
+      <button class="btn primary" formaction="/device-resets/reset">Reset now</button>
+      <button class="btn" formaction="/device-resets/send-code">Send code</button>
+    </form>
+    <p class="muted small" style="margin:12px 0 0">"Reset now" clears the lock immediately. "Send code" DMs them a code to redeem on the Discord panel.</p>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><div><h2>Requests</h2><p>{{ items|length }} most recent.</p></div><span class="badge">Latest</span></div>
+  <div class="panel-body">
+    {% if items %}
+    <div style="display:grid;gap:12px">
+      {% for r in items %}
+      <div style="border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--bg)">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px">
+          <b>{{ r.discord_name or r.discord_id }}</b>
+          <span class="muted small"><code>{{ r.discord_id }}</code></span>
+          <span class="muted small">{{ r.when }}</span>
+          <span class="badge" style="margin-left:auto">{{ {'pending':'Pending','code_sent':'Code sent','done':'Done'}.get(r.status, r.status) }}</span>
+        </div>
+        <p class="muted small" style="margin:0 0 10px">
+          {% if r.username %}Account: <b>{{ r.username }}</b> &mdash; {{ 'device is LOCKED' if r.locked else 'no device linked (already free)' }}{% else %}<b>No website account</b> is linked to this Discord ID yet.{% endif %}
+        </p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <form method="post" action="/device-resets/reset" style="margin:0">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="guild_id" value="{{ gid }}"><input type="hidden" name="id" value="{{ r.id }}">
+            <button class="btn primary" style="padding:6px 14px;font-size:13px"{{ ' disabled' if not r.username }}>Reset now</button>
+          </form>
+          <form method="post" action="/device-resets/send-code" style="margin:0">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="guild_id" value="{{ gid }}"><input type="hidden" name="id" value="{{ r.id }}">
+            <button class="btn" style="padding:6px 14px;font-size:13px">Send code</button>
+          </form>
+          <form method="post" action="/device-resets/delete" style="margin:0 0 0 auto">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="guild_id" value="{{ gid }}"><input type="hidden" name="id" value="{{ r.id }}">
+            <button class="btn" style="padding:6px 12px;font-size:13px">Delete</button>
+          </form>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="muted small" style="margin:0">No requests yet. Once a member taps <b>Request device reset</b> on the Discord panel, it shows up here.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
