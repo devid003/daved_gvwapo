@@ -40,6 +40,7 @@ import name_history  # noqa: E402,F401  (records every name a member uses, by Di
 import antinuke  # noqa: E402  (stops someone from wrecking the server fast)
 import prompt_commands  # noqa: E402,F401  (adds /ghibli, /cooking, ... commands)
 import tickets  # noqa: E402,F401  (support tickets: panel, AI first reply, mod notify)
+import verify  # noqa: E402,F401  (David_5522 Verifier: verify -> DM code -> redeem -> role)
 import prompts as promptlib  # noqa: E402
 import daily_word  # noqa: E402  (motivation + Bible verse at 6 AM, 3 PM, 10 PM)
 import autoedit  # noqa: E402  (Auto edit: whole videos from a niche, for members the owner picks)
@@ -83,6 +84,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
             "/", "/login", "/logout","/usage", "/usage.csv", "/servers/add", "/servers/remove",
                      "/tickets", "/tickets/save", "/tickets/ai/save", "/members/set",
                      "/codes", "/codes/new", "/codes/delete", "/codes/panel", "/codes/panel/remove",
+                     "/verify", "/verify/save", "/verify/panel", "/verify/panel/remove",
                      "/image/toggle", "/maintenance/toggle", "/uploads", "/antinuke",
                      "/antinuke/save", "/links", "/links/save", "/links/invites",
                      "/unsent", "/unsent/save", "/unsent/channel", "/status",
@@ -487,6 +489,90 @@ async def codes_panel_remove(request):
         await _remove_redeem_panel(gid)
         flash(request, "Redeem panel removed.")
     return redirect(f"/codes?guild_id={gid}" if gid else "/codes")
+
+
+# ---------- verification bot (David_5522 Verifier) ----------
+async def verify_page(request):
+    if not authed(request):
+        return redirect("/login")
+    data = await run(db.overview)
+    servers = data["servers"]
+    gid = parse_id(request.query_params.get("guild_id")) or (servers[0].guild_id if servers else 0)
+    return templates.TemplateResponse(request=request, name="verify.html", context={
+        "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
+        "servers": servers, "gid": gid,
+        "channel": await run(db.get_setting, f"vrf_channel:{gid}", "") if gid else "",
+        "role": await run(db.get_setting, f"vrf_role:{gid}", "") if gid else "",
+        "panel_posted": bool(await run(db.get_setting, f"vrf_panel_msg:{gid}", "")) if gid else False,
+        "nav_path": "/verify",
+    })
+
+
+async def verify_save(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    if gid:
+        ch = str(form.get("channel", "")).strip()
+        role = str(form.get("role", "")).strip()
+        await run(db.set_setting, f"vrf_channel:{gid}", ch if ch.isdigit() else "")
+        await run(db.set_setting, f"vrf_role:{gid}", role if role.isdigit() else "")
+        flash(request, "Verification settings saved.")
+    return redirect(f"/verify?guild_id={gid}" if gid else "/verify")
+
+
+async def _remove_verify_panel(gid: int) -> None:
+    ref = await run(db.get_setting, f"vrf_panel_msg:{gid}", "")
+    if "|" in ref:
+        ch_id, _, msg_id = ref.partition("|")
+        try:
+            ch = discord_bot.bot.get_channel(int(ch_id))
+            if ch is not None:
+                msg = await ch.fetch_message(int(msg_id))
+                await msg.delete()
+        except Exception:
+            pass
+    await run(db.set_setting, f"vrf_panel_msg:{gid}", "")
+
+
+async def verify_panel_post(request):
+    import discord
+    import verify as verifymod
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    b = discord_bot.bot
+    if not b.is_ready():
+        flash(request, "The bot is not connected to Discord yet. Try again in a moment.")
+        return redirect(f"/verify?guild_id={gid}" if gid else "/verify")
+    cid = (await run(db.get_setting, f"vrf_channel:{gid}", "")) if gid else ""
+    ch = b.get_channel(int(cid)) if cid.isdigit() else None
+    if ch is None or getattr(ch, "guild", None) is None:
+        flash(request, "Set a valid panel channel ID and Save first.")
+        return redirect(f"/verify?guild_id={gid}" if gid else "/verify")
+    await _remove_verify_panel(gid)
+    e, v = verifymod.panel_message()
+    try:
+        msg = await ch.send(embed=e, view=v)
+    except (discord.Forbidden, discord.HTTPException):
+        flash(request, f"The bot can't post in #{ch.name}. Give it Send Messages and Embed Links there.")
+        return redirect(f"/verify?guild_id={gid}")
+    await run(db.set_setting, f"vrf_panel_msg:{gid}", f"{ch.id}|{msg.id}")
+    flash(request, f"Verification panel posted in #{ch.name}.")
+    return redirect(f"/verify?guild_id={gid}")
+
+
+async def verify_panel_remove(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    if gid:
+        await _remove_verify_panel(gid)
+        flash(request, "Verification panel removed.")
+    return redirect(f"/verify?guild_id={gid}" if gid else "/verify")
 
 
 async def usage(request):
@@ -4571,6 +4657,10 @@ app = Starlette(
         Route("/codes/delete", codes_delete, methods=["POST"]),
         Route("/codes/panel", codes_panel_post, methods=["POST"]),
         Route("/codes/panel/remove", codes_panel_remove, methods=["POST"]),
+        Route("/verify", verify_page),
+        Route("/verify/save", verify_save, methods=["POST"]),
+        Route("/verify/panel", verify_panel_post, methods=["POST"]),
+        Route("/verify/panel/remove", verify_panel_remove, methods=["POST"]),
         Route("/members/set", members_set, methods=["POST"]),
         Route("/image/toggle", image_toggle, methods=["POST"]),
         Route("/maintenance/toggle", maintenance_toggle, methods=["POST"]),
