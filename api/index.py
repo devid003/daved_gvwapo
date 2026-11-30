@@ -1,7 +1,7 @@
 """Vercel ASGI entry point for the existing admin dashboard.
 
-The Discord gateway must run in a separate persistent worker. Set
-RUN_DISCORD_BOT=false in the Vercel project environment.
+The Discord gateway is a persistent process and must run in bot_worker.py,
+never inside a short-lived Vercel serverless function.
 """
 import os
 import sys
@@ -12,9 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-# Vercel rewrites requests to /api. The explicit environment setting wins,
-# while this default keeps the persistent Discord gateway out of serverless.
-os.environ.setdefault("RUN_DISCORD_BOT", "false")
+# This module is the Vercel-only entry point: do not let a project environment
+# variable accidentally start the Discord gateway in a serverless invocation.
+os.environ["RUN_DISCORD_BOT"] = "false"
 
 from app import app as dashboard_app  # noqa: E402
 
