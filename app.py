@@ -132,10 +132,17 @@ class MaintenanceGate(BaseHTTPMiddleware):
         return await call_next(request)
 
 
+def _bot_online() -> bool:
+    """True only when the gateway is actually connected - matches the Discord status embed,
+    so the dashboard and the bot never disagree."""
+    b = discord_bot.bot
+    return b.is_ready() and not b.is_closed()
+
+
 def shell_context(request) -> dict:
     """Bot status shown in the sidebar of every page."""
     b = discord_bot.bot
-    ready = b.is_ready()
+    ready = _bot_online()
     return {
         "nav_bot_online": ready,
         "nav_bot_name": str(b.user) if b.user else "Not connected",
@@ -294,7 +301,7 @@ async def index(request):
         return redirect("/login")
     data = await run(db.overview)
     b = discord_bot.bot
-    ready = b.is_ready()
+    ready = _bot_online()
     bot_info = {
         "online": ready,
         "name": str(b.user) if b.user else "not connected",
@@ -662,7 +669,7 @@ async def uploads(request):
     ctx = {
         "csrf": csrf_token(request),
         "flash": request.session.pop("flash", None),
-        "online": b.is_ready(),
+        "online": _bot_online(),
         "state": st,
         "fx_rate": f"₱{st['last_fx_rate']:,.4f}" if st["last_fx_rate"] else "—",
         "fx_at": _utc_local(st["last_fx_at"]),
@@ -753,7 +760,7 @@ async def uploads_live(request):
     return JSONResponse({
         "timeline_html": html,
         "today": ph_now.strftime("%A, %B ") + str(ph_now.day),
-        "online": discord_bot.bot.is_ready(),
+        "online": _bot_online(),
         "paused": st["paused"],
         "report_at": _utc_local(st["last_report_at"]),
         "fx_rate": f"\u20b1{st['last_fx_rate']:,.4f}" if st["last_fx_rate"] else "",
@@ -792,7 +799,7 @@ async def antinuke_page(request):
         "flash": request.session.pop("flash", None),
         "servers": servers,
         "punishes": antinuke.PUNISH,
-        "online": b.is_ready(),
+        "online": _bot_online(),
     }
     return templates.TemplateResponse(request=request, name="antinuke.html", context=ctx)
 
@@ -846,7 +853,7 @@ async def links_page(request):
         "flash": request.session.pop("flash", None),
         "servers": servers,
         "report": await run(_report_info, "link"),
-        "online": b.is_ready(),
+        "online": _bot_online(),
     }
     return templates.TemplateResponse(request=request, name="links.html", context=ctx)
 
@@ -924,7 +931,7 @@ async def unsent_page(request):
         "flash": request.session.pop("flash", None),
         "servers": servers,
         "report": await run(_unsent_report_info),
-        "online": b.is_ready(),
+        "online": _bot_online(),
         "rows": await run(db.deleted_msgs, 200),
         "total": await run(db.deleted_msg_total),
         "names": {s["id"]: s["name"] for s in servers},
@@ -1003,7 +1010,7 @@ async def status_page(request):
         "flash": request.session.pop("flash", None),
         "servers": servers,
         "report": await run(_status_report_info),
-        "online": b.is_ready(),
+        "online": _bot_online(),
         "state": st,
         "uptime": botstatus.uptime_text(st["uptime"]),
         "tz": TZ_LABEL,
@@ -1092,7 +1099,7 @@ async def security_page(request):
         "pending": pending,
         "history": history,
         "intent_ok": security.members_intent_ok(),
-        "online": b.is_ready(),
+        "online": _bot_online(),
         "tz": TZ_LABEL,
     }
     return templates.TemplateResponse(request=request, name="security.html", context=ctx)
@@ -1793,7 +1800,7 @@ async def security_page_v2(request):
         "flash": request.session.pop("flash", None),
         "servers": servers,
         "intent_ok": security.members_intent_ok(),
-        "online": b.is_ready(),
+        "online": _bot_online(),
     })
     return templates.TemplateResponse(request=request, name="security.html", context=ctx)
 
@@ -2333,7 +2340,7 @@ async def overview_live(request):
         return JSONResponse({"error": "login"}, status_code=401)
     data = await run(db.overview)
     b = discord_bot.bot
-    ready = b.is_ready()
+    ready = _bot_online()
     return JSONResponse({
         "online": ready,
         "guilds": len(b.guilds) if ready else 0,

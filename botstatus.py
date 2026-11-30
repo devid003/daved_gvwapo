@@ -149,7 +149,7 @@ def build_embed(st: dict, *, offline: bool = False, footer: str | None = None) -
     e.add_field(name="Up since", value=f"<t:{int(_BOOT)}:R>", inline=True)
     e.add_field(name="Checked", value=f"<t:{ts}:F>\n<t:{ts}:R>", inline=False)
     if color == "maintenance" and not offline:
-        e.add_field(name="Maintenance", value="Scheduled system improvements and security updates are in progress. Website features may be temporarily unavailable. Access will be restored after maintenance and verification are complete. We apologize for the interruption. Respectfully, David_5522. Attention: @Hustler", inline=False))
+        e.add_field(name="Maintenance", value="Scheduled system improvements and security updates are in progress. Website features may be temporarily unavailable. Access will be restored after maintenance and verification are complete. We apologize for the interruption. Respectfully, David_5522. Attention: @Hustler", inline=False)
     elif offline:
         e.add_field(name="Status", value=_NOTES["red"], inline=False)
     else:
