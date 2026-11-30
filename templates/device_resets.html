@@ -57,15 +57,20 @@
           <b>{{ r.discord_name or r.discord_id }}</b>
           <span class="muted small"><code>{{ r.discord_id }}</code></span>
           <span class="muted small">Requested: {{ r.requested_at|local }}</span>
-          <span class="badge" style="margin-left:auto">{{ {'pending':'Pending','code_sent':'Code sent','done':'Done'}.get(r.status, r.status) }}</span>
+          <span class="badge" style="margin-left:auto">{{ {'pending':'PENDING','code_sent':'CODE SENT','done':'DONE'}.get(r.status, r.status|upper) }}</span>
         </div>
-        {% if r.status == 'done' and r.reset_at %}
-        <p class="muted small" style="margin:0 0 8px"><b>Completed / code used:</b> {{ r.reset_at|local }} (Philippine time)</p>
+        {% if r.status == 'done' %}
+        <p class="muted small" style="margin:0 0 8px"><b>Completed:</b> {{ r.reset_at|local if r.reset_at else 'Timestamp unavailable' }} (Philippine time) &nbsp; <b>Code:</b> USED</p>
+        {% else %}
+        <p class="muted small" style="margin:0 0 8px"><b>Code:</b> {{ 'SENT' if r.status == 'code_sent' else 'NOT SENT' }}</p>
         {% endif %}
         <p class="muted small" style="margin:0 0 8px"><b>Member reason:</b> {{ r.reason or "No reason submitted." }}</p>
         <p class="muted small" style="margin:0 0 10px">
           {% if r.username %}Account: <b>{{ r.username }}</b> &mdash; {{ 'device is LOCKED' if r.locked else 'no device linked (already free)' }}{% else %}<b>No website account</b> is linked to this Discord ID yet.{% endif %}
         </p>
+{% if r.status == 'done' %}
+        <div class="muted small" style="padding:8px 0;font-weight:600">COMPLETED — reset, send code, and delete are disabled for this request.</div>
+        {% else %}
         <div style="display:flex;flex-wrap:wrap;gap:8px">
           <form method="post" action="/device-resets/reset" style="margin:0">
             <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="guild_id" value="{{ gid }}"><input type="hidden" name="id" value="{{ r.id }}">
@@ -80,6 +85,7 @@
             <button class="btn" style="padding:6px 12px;font-size:13px">Delete</button>
           </form>
         </div>
+        {% endif %}
       </div>
       {% endfor %}
     </div>
