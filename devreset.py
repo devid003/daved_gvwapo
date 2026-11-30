@@ -79,16 +79,22 @@ def _check_code(gid: int, uid: int, typed: str) -> bool:
     return ok
 
 
-def _reset_device_sync(uid: int, name: str = "") -> tuple:
-    """Clear the one-device lock for the website account linked to this Discord user. (ok, username-or-reason)."""
+def _reset_device_sync(uid: int, name: str = "", reason: str = "") -> tuple:
+    """Clear the one-device lock and persist a completed reset audit entry."""
     wu = db.get_web_user_by_discord(uid)
     if wu is None:
         return False, "no_account"
+    clean_reason = " ".join((reason or "").split())[:500]
+    if not clean_reason:
+        return False, "reason_required"
     db.device_reset(wu.username)
     db.mark_device_requests_done(uid)
-    db.add_device_log("discord", "", "", "device_reset",
-                      f"Device reset code redeemed - lock cleared for {wu.username} "
-                      f"(Discord {name or uid}, ID {uid})", "device-reset", "", "")
+    db.add_device_log(
+        "discord", "", "", "device_reset",
+        f"STATUS: DONE | Device reset code redeemed for {wu.username} "
+        f"(Discord {name or uid}, ID {uid}) | REASON: {clean_reason}",
+        "device-reset", "Discord redeem", ""
+    )
     return True, wu.username
 
 
@@ -116,7 +122,12 @@ class _CodeModal(discord.ui.Modal):
         self.code = discord.ui.TextInput(
             label="Reset code", placeholder="The 6-character code the admin DMed you",
             min_length=4, max_length=16, required=True)
+        self.reason = discord.ui.TextInput(
+            label="Why do you need a device reset?",
+            placeholder="Example: I changed phone / browser or reinstalled my browser.",
+            style=discord.TextStyle.paragraph, min_length=5, max_length=500, required=True)
         self.add_item(self.code)
+        self.add_item(self.reason)
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
@@ -125,11 +136,15 @@ class _CodeModal(discord.ui.Modal):
             await interaction.followup.send(
                 "That code is wrong or expired. Ask the admin to send you a new one.", ephemeral=True)
             return
-        done, info = await run(_reset_device_sync, interaction.user.id, str(interaction.user))
+        reason = " ".join(str(self.reason.value).split())[:500]
+        done, info = await run(_reset_device_sync, interaction.user.id, str(interaction.user), reason)
         if done:
             await interaction.followup.send(
                 "Done! Your device lock was reset. You can now log in on your new device.", ephemeral=True)
             await _notify_owners(interaction.user, "redeemed a reset code - device cleared")
+        elif info == "reason_required":
+            await interaction.followup.send(
+                "Please provide a reason for the reset.", ephemeral=True)
         elif info == "no_account":
             await interaction.followup.send(
                 "Your code worked, but I couldn't find a website account linked to your Discord. "
