@@ -2868,7 +2868,7 @@ async def watch_page(request):
         "csrf": csrf_token(request), "videos": vids, "vids": vids, "username": request.session.get("member"),
         "public_name": await run(db.get_setting, "site_title", "") or SITE_NAME,
         "watermark": await run(db.get_setting, "video_watermark", "") or "David_5522",
-        "aivideo_has_key": bool(request.session.get("aivideo_key")),
+        "aivideo_models": aivideo.t2v_models(),
         "resources": [{"id": r.id, "name": r.name, "url": r.url, "description": r.description,
                        "host": (r.url.split("//", 1)[-1].split("/", 1)[0].replace("www.", ""))}
                       for r in await run(db.list_resources, True)],
@@ -4895,7 +4895,6 @@ app = Starlette(
         Route("/watch/aivideo/file/{filename}", aivideo_file_1dev),
         Route("/watch/aivideo/status/{job_id}", aivideo_status_1dev),
         Route("/watch/aivideo/delete/{filename}", aivideo_delete_1dev, methods=["POST"]),
-        Route("/watch/aivideo/forgetkey", aivideo.forget_key, methods=["POST"]),
         Route("/videos/imagine", imagine_settings_save, methods=["POST"]),
         Route("/videos/chat", chat_settings_save, methods=["POST"]),
         Route("/watch/ping", watch_ping_1dev, methods=["POST"]),

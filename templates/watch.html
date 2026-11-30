@@ -804,16 +804,36 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
           <button type="button" class="aiv-ex" data-p="A chef tossing vegetables in a flaming wok inside a busy restaurant kitchen, steam and sparks, handheld camera">Chef cooking</button>
           <button type="button" class="aiv-ex" data-p="An eagle soaring over snow-capped mountains at golden hour, sweeping aerial view, ultra realistic">Eagle over mountains</button>
         </div>
-        <label class="gl" for="aivideo-negative">Avoid (optional)</label>
-        <input id="aivideo-negative" name="negative" maxlength="500" placeholder="e.g. blurry, low quality, text, watermark" style="display:block;width:100%;padding:12px;border:1px solid var(--line2);border-radius:12px;background:var(--bg);color:var(--ink);margin-bottom:18px">
-        <div style="margin-bottom:18px;padding:14px;border:1px solid var(--line2);border-radius:12px;background:var(--bg)">
-          <label class="gl" for="aivideo-key">Your video API key</label>
-          <input id="aivideo-key" name="apikey" type="password" autocomplete="off" spellcheck="false" placeholder="{{ 'Saved on this browser - leave blank to reuse it' if aivideo_has_key else 'Paste your free Hugging Face token (hf_...)' }}" style="display:block;width:100%;padding:12px;border:1px solid var(--line2);border-radius:12px;background:var(--bg2,var(--bg));color:var(--ink)">
-          <label style="display:flex;align-items:center;gap:8px;margin-top:10px;color:var(--muted);font-size:13px;cursor:pointer">
-            <input type="checkbox" name="remember" value="1" {{ '' if aivideo_has_key else 'checked' }} style="width:auto;margin:0"> Remember this key on this browser
-          </label>
-          <p style="margin:10px 0 0;color:var(--faint);font-size:12.5px;line-height:1.5">AI video needs your own free <b>Hugging Face</b> token &mdash; make one at <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener" style="color:var(--ink)">huggingface.co/settings/tokens</a> and pick <b>Read</b>. Monid and Pollinations keys are for images/chat and can't make video. Each member uses their own free monthly credits.<span id="aivideo-forget-wrap" style="display:{{ 'inline' if aivideo_has_key else 'none' }}"> &middot; <a href="#" id="aivideo-forget" style="color:var(--faint)">Forget saved key</a></span></p>
+        <div class="ae-key" id="aiv-key" style="margin-bottom:16px">
+          <div id="aiv-key-ask">
+            <label class="gl" for="aiv-key-in">Your Monid key</label>
+            <p class="ae-hint">Videos are paid from your own Monid balance. Get a key at <a href="https://monid.ai" target="_blank" rel="noopener noreferrer">monid.ai</a> (it starts with <b>monid_</b>). Same key as your images and Auto edit.</p>
+            <div class="ae-key-row"><input type="password" id="aiv-key-in" placeholder="monid_live_..." autocomplete="off" spellcheck="false" aria-label="Monid key"><button class="btn go" type="button" id="aiv-key-save">Save</button></div>
+            <p class="ae-key-msg" id="aiv-key-msg" role="status"></p>
+          </div>
+          <div class="ae-key-ok" id="aiv-key-ok" hidden>
+            <span class="grow"><b>Monid key saved</b><small id="aiv-key-bal"></small></span>
+            <button class="ae-link" type="button" id="aiv-key-change">Change</button>
+          </div>
         </div>
+        <div id="aiv-opts" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:18px">
+          <label class="gl" style="margin:0">Model
+            <select name="model" id="aivideo-model" style="display:block;width:100%;margin-top:6px;padding:11px;border:1px solid var(--line2);border-radius:12px;background:var(--bg);color:var(--ink)">
+              {% for m in aivideo_models %}<option value="{{ m.key }}"{{ ' selected' if m.key == 'seedance-2.5' }}>{{ m.label }}{% if m.note %} ({{ m.note }}){% endif %}</option>{% endfor %}
+            </select>
+          </label>
+          <label class="gl" style="margin:0">Length
+            <select name="sec" style="display:block;width:100%;margin-top:6px;padding:11px;border:1px solid var(--line2);border-radius:12px;background:var(--bg);color:var(--ink)">
+              <option value="5">5 seconds</option><option value="8">8 seconds</option><option value="10">10 seconds</option>
+            </select>
+          </label>
+          <label class="gl" style="margin:0">Shape
+            <select name="shape" style="display:block;width:100%;margin-top:6px;padding:11px;border:1px solid var(--line2);border-radius:12px;background:var(--bg);color:var(--ink)">
+              <option value="9:16">Vertical 9:16</option><option value="16:9">Wide 16:9</option>
+            </select>
+          </label>
+        </div>
+        <input type="hidden" name="apikey" id="aivideo-apikey">
         <button class="btn go gen-go" id="aivideo-submit" type="submit">Generate AI video</button>
         <p id="aivideo-status" class="gen-msg" role="status" aria-live="polite"></p>
         <div id="aivideo-progress" style="display:none;margin-top:18px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--bg)">
@@ -821,7 +841,7 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
         </div>
         <div id="aivideo-results" style="display:grid;gap:10px;margin-top:16px"></div>
       </form>
-      <p style="color:var(--faint);font-size:13px;margin-top:14px">AI video runs on your own key's free monthly credits, so it is slow (1&ndash;5 min) and capped per month. If it says your credits are used up, try again next month or use another token.</p>
+      <p style="color:var(--faint);font-size:13px;margin-top:14px">Each clip is paid from your own Monid balance (usually a few cents) and takes about 1&ndash;4 minutes. Your Monid key is kept on this device only, never on the server.</p>
     </div>
   </div>
 </section>
@@ -1499,7 +1519,7 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
 </script>
 
 <script>
-/* AI Video generator: prompt -> HF free-credit text-to-video -> poll status -> show video. */
+/* AI Video generator: prompt -> Monid text-to-video (member's own key) -> poll status -> show video. */
 (function(){
   const form=document.getElementById('aivideo-form');
   if(!form)return;
@@ -1508,21 +1528,37 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
   const results=document.getElementById('aivideo-results');
   const progress=document.getElementById('aivideo-progress');
   const note=document.getElementById('aivideo-progress-note');
-  const csrf=()=>form.querySelector('[name=csrf]').value;
   const fmt=b=>b>=1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';
-  const keyField=document.getElementById('aivideo-key');
-  const rememberBox=form.querySelector('[name=remember]');
-  const forgetWrap=document.getElementById('aivideo-forget-wrap');
-  const forgetLink=document.getElementById('aivideo-forget');
-  const prompt=document.getElementById('aivideo-prompt');
+  const $=id=>document.getElementById(id);
+  const store=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v);}catch(e){return null;}};
+  const prompt=$('aivideo-prompt');
   document.querySelectorAll('#aivideo-examples .aiv-ex').forEach(b=>b.addEventListener('click',()=>{prompt.value=b.dataset.p;prompt.focus();}));
-  if(forgetLink){forgetLink.addEventListener('click',async(e)=>{e.preventDefault();
-    try{const r=await fetch('/watch/aivideo/forgetkey',{method:'POST',credentials:'same-origin',headers:{'X-CSRF-Token':csrf()}});const j=await r.json();
-      if(j.ok){if(forgetWrap)forgetWrap.style.display='none';if(keyField){keyField.placeholder='Paste your free Hugging Face token (hf_...)';}if(rememberBox)rememberBox.checked=true;}}catch(_){}});}
+
+  /* Monid key: shared with Images + Auto edit, kept on this device only. */
+  let key=store('aeMonidKey')||'';
+  const kin=$('aiv-key-in'),ksave=$('aiv-key-save'),kmsg=$('aiv-key-msg'),kchange=$('aiv-key-change');
+  function keyState(ok,bal){$('aiv-key-ask').hidden=ok;$('aiv-key-ok').hidden=!ok;$('aiv-key-bal').textContent=ok?(bal?' - Balance: '+bal:' - Ready'):'';}
+  function checkKey(k,quiet){
+    kmsg.textContent=quiet?'':'Checking...';ksave.disabled=true;
+    return fetch('/watch/imagine/key',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:k})})
+      .then(r=>{if(r.status===401){location.href='/members/login';throw 0;}return r.json().catch(()=>({})).then(j=>{if(!r.ok||!j.ok)throw new Error(j.msg||'That key did not work.');return j;});})
+      .then(j=>{key=k;store('aeMonidKey',k);kmsg.textContent='';keyState(true,j.balance);})
+      .catch(e=>{if(e===0)return;const m=e&&e.message||'',net=!m||/fetch|network/i.test(m);
+        if(quiet&&net){keyState(true,'');return;}key='';keyState(false);kmsg.textContent=net?'Could not reach the server. Try again.':m;})
+      .then(()=>{ksave.disabled=false;});
+  }
+  keyState(false);
+  if(key){kin.value=key;checkKey(key,true);}
+  ksave.addEventListener('click',()=>{const k=kin.value.trim();if(!k){kmsg.textContent='Paste your Monid key first.';kin.focus();return;}checkKey(k,false);});
+  kin.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();ksave.click();}});
+  kchange.addEventListener('click',()=>{keyState(false);kin.value='';kin.focus();});
+
   let polling=false;
   form.addEventListener('submit',async(e)=>{
     e.preventDefault();
     if(polling)return;
+    if(!key){status.textContent='Save your Monid key first.';if(kin)kin.focus();return;}
+    $('aivideo-apikey').value=key;
     results.innerHTML='';status.textContent='';
     btn.disabled=true;btn.textContent='Starting...';
     progress.style.display='block';note.textContent='Sending your prompt...';
@@ -1530,7 +1566,6 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
       const res=await fetch('/watch/aivideo/create',{method:'POST',body:new FormData(form),credentials:'same-origin'});
       const started=await res.json();
       if(!started.ok){throw new Error(started.message||'Could not start.');}
-      if(keyField&&keyField.value&&rememberBox&&rememberBox.checked){keyField.value='';keyField.placeholder='Saved on this browser - leave blank to reuse it';if(forgetWrap)forgetWrap.style.display='inline';}
       btn.textContent='Generating...';polling=true;
       const jid=started.job_id, t0=Date.now();
       while(true){
@@ -1547,7 +1582,7 @@ body.page-leave{opacity:0;transform:translateY(5px);transition:opacity .14s ease
           const preview=document.createElement('video');preview.className='ac-preview';preview.src=v.url;preview.controls=true;preview.playsInline=true;preview.preload='metadata';
           const link=document.createElement('a');link.href=v.url;link.download=v.name;link.textContent='Download MP4';
           const del=document.createElement('button');del.type='button';del.className='ac-delete';del.textContent='Delete';
-          del.addEventListener('click',async()=>{await fetch('/watch/aivideo/delete/'+encodeURIComponent(v.name),{method:'POST',credentials:'same-origin',headers:{'X-CSRF-Token':csrf()}});row.remove();});
+          del.addEventListener('click',async()=>{await fetch('/watch/aivideo/delete/'+encodeURIComponent(v.name),{method:'POST',credentials:'same-origin',headers:{'X-CSRF-Token':form.querySelector('[name=csrf]').value}});row.remove();});
           row.append(info,preview,link,del);results.appendChild(row);
           status.textContent=job.message||'Done!';break;
         }

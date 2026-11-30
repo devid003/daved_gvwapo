@@ -1,22 +1,17 @@
-"""Member AI Video (beta): text-to-video using each member's OWN free API key.
+"""Member AI Video (beta): text-to-video using each member's OWN Monid key.
 
-Every member pastes their own free Hugging Face token (huggingface.co/settings/tokens,
-"Read" access is enough). That way each member uses their own free monthly Inference
-credits instead of one shared admin pool - exactly like the image generator, where
-members bring their own key and pay for their own usage.
+Monid is a universal AI gateway (monid.ai). The same key members already use for
+ChatGPT images and Auto edit also runs text-to-video models (Gemini Omni Flash,
+Seedance, Kling, Hailuo). Each member pastes their own Monid key and the clip is
+paid from their own Monid balance - so there is no shared pool to run dry.
 
-Note on keys: AI *video* only works with a Hugging Face token right now. Monid keys
-(chat / ChatGPT images) and Pollinations keys (images) do not generate video, so they
-are not accepted here - the error messages point members to a free Hugging Face token.
-
-Optional host env vars (for the admin, not required):
-  HF_VIDEO_MODEL      - defaults to Wan-AI/Wan2.2-TI2V-5B
-  HF_VIDEO_PROVIDER   - defaults to "auto" (Hugging Face picks an available provider)
+All the Monid plumbing (submit a run, wait, download the file) is reused from
+autoedit.py so this stays in sync with Auto edit.
 """
 import asyncio
 import hashlib
-import hmac
 import json
+import hmac
 import os
 import re
 import time
@@ -26,16 +21,26 @@ from pathlib import Path
 from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 
+import autoedit
+
 ROOT = Path(__file__).parent / "static" / "aivideo"
 MAX_STORAGE = 512 * 1024 * 1024          # 512 MB of finished clips per member
-MAX_PROMPT = 500
-HF_VIDEO_MODEL = os.getenv("HF_VIDEO_MODEL", "Wan-AI/Wan2.2-TI2V-5B").strip() or "Wan-AI/Wan2.2-TI2V-5B"
-HF_VIDEO_PROVIDER = os.getenv("HF_VIDEO_PROVIDER", "auto").strip() or "auto"
+MAX_PROMPT = 2000
+DEFAULT_MODEL = "seedance-2.5"
 
 
-def _looks_like_key(key: str) -> bool:
-    """Lenient check: a Hugging Face token (or similar). Real rejection happens at call time."""
-    return bool(re.fullmatch(r"[A-Za-z0-9_\-]{20,200}", (key or "").strip()))
+def t2v_models() -> list:
+    """The text-to-video models Monid offers, in display order."""
+    out = []
+    for k in autoedit.CLIP_ORDER:
+        m = autoedit.CLIPS.get(k) or {}
+        if m.get("t2v"):
+            out.append({"key": k, "label": m.get("label", k), "note": m.get("note", "")})
+    return out
+
+
+def _model_keys() -> set:
+    return {m["key"] for m in t2v_models()}
 
 
 def _user_dir(username: str) -> Path:
@@ -71,34 +76,10 @@ def _storage_used(folder: Path) -> int:
     return total
 
 
-def _generate(prompt: str, negative: str, token: str) -> bytes:
-    """Blocking call to Hugging Face Inference Providers with the member's own token. Returns raw MP4 bytes."""
-    from huggingface_hub import InferenceClient
-    client = InferenceClient(provider=HF_VIDEO_PROVIDER, token=token, timeout=600)
-    kwargs = {"model": HF_VIDEO_MODEL}
-    if negative:
-        kwargs["negative_prompt"] = [negative]
-    return client.text_to_video(prompt, **kwargs)
-
-
-def _friendly_error(exc: Exception) -> str:
-    text = str(exc).lower()
-    if "401" in text or "403" in text or "authorization" in text or "invalid" in text or "token" in text:
-        return ("Your key was not accepted for video. AI video needs a free Hugging Face token - "
-                "get one at huggingface.co/settings/tokens (Read access), then paste it here. "
-                "Monid and Pollinations keys do not work for video.")
-    if "402" in text or "payment" in text or "credit" in text or "quota" in text or "insufficient" in text:
-        return ("Your free monthly video credits are used up for this key. Try again next month, "
-                "or use a different Hugging Face token.")
-    if "429" in text or "rate" in text or "too many" in text:
-        return "The video service is busy (rate limited) for your key. Wait a few minutes and try again."
-    if "timeout" in text or "timed out" in text:
-        return "The video took too long and timed out. Try a shorter, simpler prompt."
-    return f"Video generation failed: {str(exc)[:200]}"
-
-
-def _run_job(job_id: str, folder: Path, prompt: str, negative: str, token: str):
+async def _run_job(job_id: str, folder: Path, prompt: str, model_key: str, secs: int, shape: str, key: str):
     started = time.time()
+    model = autoedit.CLIPS.get(model_key) or {}
+    label = model.get("label", model_key)
 
     def update(values):
         try:
@@ -110,10 +91,17 @@ def _run_job(job_id: str, folder: Path, prompt: str, negative: str, token: str):
 
     try:
         update({"stage": "generating", "percent": 5,
-                "message": "Generating your video with your key... this can take 1-5 minutes."})
-        data = _generate(prompt, negative, token)
-        if not isinstance(data, (bytes, bytearray)) or len(data) < 1000:
-            raise RuntimeError("The video service returned no usable video.")
+                "message": f"Making your video with {label}... this can take 1-4 minutes."})
+        endpoint, schema = await autoedit.clip_endpoint(key, model, words_only=True)
+        inp = autoedit.clip_input(model_key, prompt, "", "", secs, shape, schema)
+        try:
+            run = await autoedit.monid_run(key, model["provider"], endpoint, inp,
+                                           "making the video", wait=1800)
+        except autoedit.ProviderError as e:
+            raise RuntimeError(autoedit._clip_why(label, e))
+        data = await autoedit.monid_media(run, "video")
+        if not isinstance(data, (bytes, bytearray)) or len(data) < 2000:
+            raise RuntimeError(f"{label} sent back an empty video. Try another model or a simpler prompt.")
         name = f"vid_{uuid.uuid4().hex[:12]}.mp4"
         (folder / name).write_bytes(bytes(data))
         update({"ok": True, "done": True, "stage": "done", "percent": 100,
@@ -121,8 +109,12 @@ def _run_job(job_id: str, folder: Path, prompt: str, negative: str, token: str):
                 "video": {"name": name, "url": f"/watch/aivideo/file/{name}",
                           "size": (folder / name).stat().st_size},
                 "message": "Done! Your AI video is ready."})
-    except Exception as exc:
-        update({"ok": False, "done": True, "stage": "error", "message": _friendly_error(exc)})
+    except autoedit.MemberStop as e:
+        update({"ok": False, "done": True, "stage": "error", "message": str(e)})
+    except autoedit.Stop as e:
+        update({"ok": False, "done": True, "stage": "error", "message": str(e)})
+    except Exception as e:
+        update({"ok": False, "done": True, "stage": "error", "message": str(e)[:300] or "Video generation failed."})
 
 
 async def create_video(request):
@@ -135,24 +127,28 @@ async def create_video(request):
     if not expected or not supplied or not hmac.compare_digest(expected, supplied):
         return JSONResponse({"ok": False, "message": "Session expired. Reload /watch and try again."}, status_code=400)
 
-    typed = str(form.get("apikey", "")).strip()
-    remember = str(form.get("remember", "")).strip().lower() in ("1", "on", "true", "yes")
-    key = typed or request.session.get("aivideo_key", "")
-    if not key:
-        return JSONResponse({"ok": False, "message": "Paste your video API key first - a free Hugging Face token "
-                                                     "from huggingface.co/settings/tokens (Read access)."},
+    key = str(form.get("apikey", "")).strip()
+    if not autoedit.good_key(key):
+        return JSONResponse({"ok": False, "message": "Paste your Monid key first (it starts with monid_). "
+                                                     "It's the same key as your images and Auto edit."},
                             status_code=400)
-    if not _looks_like_key(key):
-        return JSONResponse({"ok": False, "message": "That doesn't look like a valid key. Paste a free Hugging Face "
-                                                     "token (it starts with hf_)."}, status_code=400)
-    if typed and remember:
-        request.session["aivideo_key"] = key
+    model_key = str(form.get("model", "")).strip()
+    if model_key not in _model_keys():
+        model_key = DEFAULT_MODEL
+    try:
+        secs = int(float(form.get("sec", "5")))
+    except (TypeError, ValueError):
+        secs = 5
+    secs = 5 if secs < 3 else (10 if secs > 10 else secs)
+    shape = str(form.get("shape", "9:16")).strip()
+    if shape not in ("9:16", "16:9"):
+        shape = "9:16"
 
     prompt = str(form.get("prompt", "")).strip()
     if len(prompt) < 3:
         return JSONResponse({"ok": False, "message": "Type what you want the video to show."}, status_code=400)
     prompt = prompt[:MAX_PROMPT]
-    negative = str(form.get("negative", "")).strip()[:MAX_PROMPT]
+
     folder = _user_dir(username)
     if _storage_used(folder) >= MAX_STORAGE:
         return JSONResponse({"ok": False, "message": "Naabot na ang storage limit. I-download at burahin ang lumang videos."},
@@ -160,20 +156,8 @@ async def create_video(request):
     job_id = uuid.uuid4().hex
     _save_job(folder, job_id, {"done": False, "ok": True, "stage": "queued", "percent": 1,
                                "message": "Queued..."})
-    asyncio.create_task(asyncio.to_thread(_run_job, job_id, folder, prompt, negative, key))
+    asyncio.create_task(_run_job(job_id, folder, prompt, model_key, secs, shape, key))
     return JSONResponse({"ok": True, "job_id": job_id, "message": "Generation started."})
-
-
-async def forget_key(request):
-    username = request.session.get("member")
-    if not username:
-        return JSONResponse({"ok": False}, status_code=401)
-    expected = request.session.get("csrf", "")
-    supplied = request.headers.get("x-csrf-token", "")
-    if not expected or not supplied or not hmac.compare_digest(expected, supplied):
-        return JSONResponse({"ok": False, "message": "Bad CSRF token."}, status_code=400)
-    request.session.pop("aivideo_key", None)
-    return JSONResponse({"ok": True, "has_key": False})
 
 
 async def job_status(request):
@@ -223,5 +207,4 @@ def routes():
         Route("/watch/aivideo/file/{filename}", get_video),
         Route("/watch/aivideo/status/{job_id}", job_status),
         Route("/watch/aivideo/delete/{filename}", delete_video, methods=["POST"]),
-        Route("/watch/aivideo/forgetkey", forget_key, methods=["POST"]),
     ]
