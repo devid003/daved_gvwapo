@@ -4292,13 +4292,18 @@ async def watch_feedback_send(request):
         return JSONResponse({"ok": False, "msg": "Type your feedback first."}, status_code=400)
     category = str(data.get("category", "")).strip()[:40]
     contact = str(data.get("contact", "")).strip()[:254]
-    fid = await run(db.add_feedback, "web", username, msg, "", 0, category, contact, False)
-    subject = f"[Feedback] {category or 'General'} from {username}"
-    text = ("New feedback from the website\n\n"
-            f"From: {username}\nCategory: {category or '(none)'}\nReply-to: {contact or '(none given)'}\n\n{msg}")
-    ok, _err = await mailer.send_feedback_email(subject, text)
-    if ok and fid:
-        await run(db.mark_feedback_emailed, fid, True)
+    try:
+        fid = await run(db.add_feedback, "web", username, msg, "", 0, category, contact, False)
+        subject = f"[Feedback] {category or 'General'} from {username}"
+        text = ("New feedback from the website\n\n"
+                f"From: {username}\nCategory: {category or '(none)'}\nReply-to: {contact or '(none given)'}\n\n{msg}")
+        ok, _err = await mailer.send_feedback_email(subject, text)
+        if ok and fid:
+            await run(db.mark_feedback_emailed, fid, True)
+    except Exception:  # noqa: BLE001
+        log.exception("feedback submit failed")
+        return JSONResponse({"ok": False, "msg": "Sorry, something went wrong saving your feedback. Please try again."},
+                            status_code=500)
     return JSONResponse({"ok": True, "msg": "Thanks! Your feedback was sent to the team."})
 
 
@@ -4405,17 +4410,29 @@ async def feedback_test(request):
         return resp
     gid = parse_id(form.get("guild_id")) or 0
     back = f"/feedback?guild_id={gid}" if gid else "/feedback"
-    if not mailer.provider():
-        flash(request, "No email provider is set. Add RESEND_API_KEY on Render and redeploy, then test again.")
+    # 1) Test the database save path (write a throwaway row, then delete it).
+    try:
+        tfid = await run(db.add_feedback, "web", "SELF-TEST", "Self-test row - safe to ignore.",
+                         "", 0, "Test", "", False)
+        await run(db.delete_general_feedback, tfid)
+    except Exception as e:  # noqa: BLE001
+        flash(request, f"DATABASE error - feedback can't be saved: {type(e).__name__}: {str(e)[:220]}")
         return redirect(back)
-    ok, err = await mailer.send_feedback_email(
-        "Test email from your feedback system",
-        "This is a test from your $yndicate feedback system.\n\nIf you received this, email delivery is working.")
+    # 2) Test email delivery.
+    if not mailer.provider():
+        flash(request, "Database OK. But no email provider is set - add RESEND_API_KEY on Render and redeploy.")
+        return redirect(back)
+    try:
+        ok, err = await mailer.send_feedback_email(
+            "Test email from your feedback system",
+            "This is a test from your $yndicate feedback system.\n\nIf you received this, email delivery works.")
+    except Exception as e:  # noqa: BLE001
+        ok, err = False, f"{type(e).__name__}: {str(e)[:200]}"
     if ok:
-        flash(request, f"Test email sent to {mailer.FEEDBACK_TO}. Check your inbox AND Spam/Promotions. "
-                       "If it landed in Spam, open it and tap 'Not spam' so future ones arrive normally.")
+        flash(request, f"Database OK. Test email sent to {mailer.FEEDBACK_TO}. Check your inbox AND "
+                       "Spam/Promotions - if it's in Spam, open it and tap 'Not spam'.")
     else:
-        flash(request, f"Email could NOT be sent. Exact error: {err}")
+        flash(request, f"Database OK. But email FAILED. Exact error: {err}")
     return redirect(back)
 templates.env.globals["feedback_counts"] = db.feedback_counts
 
