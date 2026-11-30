@@ -6,8 +6,15 @@ or local media-processing code.
 
 ## Current endpoints
 
-- `/` and `/health`: process health; confirms the web-only module loaded.
-- `/ready`: checks only whether `ADMIN_PASSWORD`, `SECRET_KEY`, and
+- `/`: requires an authenticated admin session; currently shows a temporary
+  authentication checkpoint, not the full dashboard.
+- `/login` (GET/POST): self-contained admin login page with CSRF protection,
+  constant-time password comparison, and a per-instance five-minute attempt
+  limit. Login fails closed unless both `ADMIN_PASSWORD` and a stable
+  `SECRET_KEY` are configured.
+- `/logout` (POST): authenticated logout with CSRF validation.
+- `/health`: process health; confirms the web-only module loaded.
+- `/ready`: checks whether `ADMIN_PASSWORD`, `SECRET_KEY`, and
   `DATABASE_URL` are present. It never returns their values.
 
 ## Important limitation
