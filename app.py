@@ -3738,8 +3738,8 @@ async def security_panel_remove(request):
     return redirect("/security")
 
 
-async def _dm_reset_notice(gid: int, uids: list, reason: str = "") -> None:
-    """DM each reset member that their prompt/tutorials/member access was cleared."""
+async def _reset_aftermath(gid: int, uids: list, reason: str = "") -> None:
+    """After a reset: strip the 'ID00xx' tag from each member's nickname and DM them."""
     import discord
     b = discord_bot.bot
     guild = b.get_guild(gid)
@@ -3753,14 +3753,24 @@ async def _dm_reset_notice(gid: int, uids: list, reason: str = "") -> None:
              "Contact the admin to get your code.")
     e = discord.Embed(title="Your access was reset", description=desc, color=0x2747C7)
     for uid in uids:
-        target = guild.get_member(int(uid))
+        member = guild.get_member(int(uid))
+        # Remove the "Name ID0026" tag the bot added, back to the original name.
+        if member is not None and member.nick:
+            base = member.nick.split(" ID")[0].strip()
+            if base != member.nick.strip():
+                new_nick = None if (not base or base == member.name) else base[:32]
+                try:
+                    await member.edit(nick=new_nick, reason="Access reset: removed ID tag")
+                except (discord.Forbidden, discord.HTTPException):
+                    pass
+        target = member
         try:
             if target is None:
                 target = await b.fetch_user(int(uid))
             await target.send(embed=e)
         except (discord.Forbidden, discord.HTTPException, discord.NotFound):
             pass
-        await asyncio.sleep(1.0)  # gentle throttle so Discord doesn't rate-limit the DMs
+        await asyncio.sleep(1.0)  # gentle throttle so Discord doesn't rate-limit edits + DMs
 
 
 async def security_reset(request):
@@ -3774,8 +3784,8 @@ async def security_reset(request):
     n = len(uids)
     note = ""
     if uids and gid and discord_bot.bot.is_ready():
-        asyncio.create_task(_dm_reset_notice(gid, uids, reason))
-        note = f" Notifying {n} member(s) by DM."
+        asyncio.create_task(_reset_aftermath(gid, uids, reason))
+        note = f" Removing ID tags and notifying {n} member(s) by DM."
     flash(request, f"Reset done. Cleared {n} member ID(s). Everyone must redeem a new code, "
                    f"and the next ID starts at ID0001.{note}")
     return redirect("/security")
