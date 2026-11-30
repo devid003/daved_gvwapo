@@ -4463,6 +4463,9 @@ async def device_resets_page(request):
     servers = data["servers"]
     gid = parse_id(request.query_params.get("guild_id")) or (servers[0].guild_id if servers else 0)
     rows = await run(db.list_device_reset_requests, 150)
+    # Keep completed requests in the database for audit/logcat history,
+    # but show only active requests in this dashboard section.
+    rows = [r for r in rows if (r.status or "").lower() != "done"]
     items = []
     for r in rows:
         locked = await run(db.device_locked, r.username) if r.username else False
