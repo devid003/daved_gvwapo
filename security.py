@@ -114,6 +114,16 @@ async def notify(guild: discord.Guild, embed: discord.Embed):
         log.warning("Join gate log message failed in %s: %s", guild.id, e)
 
 
+async def dm_owners(embed: discord.Embed) -> None:
+    """DM each bot owner directly, on top of the mod-channel notice."""
+    for oid in discord_bot.OWNER_IDS:
+        try:
+            owner = bot.get_user(oid) or await bot.fetch_user(oid)
+            await owner.send(embed=embed)
+        except (discord.Forbidden, discord.HTTPException, discord.NotFound):
+            pass
+
+
 # ------------------------- holding extra roles while pending -------------------------
 _STRIPS: dict[tuple[int, int, int], int] = {}   # (guild, user, role) -> times removed
 
@@ -393,6 +403,12 @@ async def check_device(token: str, cookie_id: str, fp: dict, ip: str, ua: str) -
                                     "Please contact the server owner."}
     code = new_code()
     await run(db.set_setting, f"code:{req.id}", _hash_code(code))
+    if guild is not None:
+        done = discord.Embed(
+            title="Member passed the device check", color=0x1F9D4D,
+            description=(f"**{req.username}** (`{req.user_id}`) finished the device check in **{guild.name}** "
+                         "and received their code. Approve them in the bot panel -> Security."))
+        await dm_owners(done)
     return {"ok": True, "code": code, "server": guild.name if guild else ""}
 
 
@@ -1038,6 +1054,7 @@ async def on_member_join(member: discord.Member):
     e.set_thumbnail(url=avatar or None)
     e.set_footer(text="Verify the code or decide in the bot panel \u2192 Security")
     await notify(guild, e)
+    await dm_owners(e)
     await sync_join_report(join_id)
 
     if role is not None:              # other bots often add roles a few seconds later
