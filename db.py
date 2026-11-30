@@ -761,16 +761,29 @@ def add_access_code(code_hash: str, label: str, guild_id: int) -> int:
         return row.id
 
 
-def redeem_access_code(code_hash: str, uid: int, name: str) -> bool:
-    """Mark an unused code as used by this member. True only if it existed and was unused."""
+def redeem_access_code(code_hash: str, uid: int, name: str, max_age_seconds: int = 0) -> str:
+    """Try to redeem a code. Returns 'ok', 'used', 'expired', or 'invalid'."""
     with Session.begin() as s:
         row = s.scalars(select(AccessCode).where(AccessCode.code_hash == code_hash)).first()
-        if row is None or row.used_at is not None:
-            return False
+        if row is None:
+            return "invalid"
+        if row.used_at is not None:
+            return "used"
+        if max_age_seconds and row.created_at is not None and \
+                (utcnow() - row.created_at).total_seconds() > max_age_seconds:
+            return "expired"
         row.used_by_uid = uid
         row.used_by_name = (name or "")[:120]
         row.used_at = utcnow()
-        return True
+        return "ok"
+
+
+def delete_registration(guild_id: int, user_id: int) -> bool:
+    """Remove one member's prompt registration (revokes prompt + tutorials access). True if one existed."""
+    with Session.begin() as s:
+        res = s.execute(delete(Registration).where(
+            Registration.guild_id == guild_id, Registration.user_id == user_id))
+        return (res.rowcount or 0) > 0
 
 
 def set_access_code_number(code_hash: str, number: int) -> None:
@@ -787,6 +800,14 @@ def list_access_codes(guild_id: int | None = None, limit: int = 300) -> list:
         if guild_id:
             q = q.where(AccessCode.guild_id == guild_id)
         return list(s.scalars(q.order_by(AccessCode.created_at.desc()).limit(limit)))
+
+
+def get_access_code(code_id: int):
+    with Session() as s:
+        row = s.get(AccessCode, code_id)
+        if row is not None:
+            s.expunge(row)
+        return row
 
 
 def delete_access_code(code_id: int) -> None:

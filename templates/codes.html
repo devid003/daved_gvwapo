@@ -23,7 +23,7 @@
 </div>
 
 <section class="panel">
-  <div class="panel-head"><div><h2>Create a code</h2><p>Make a strong one-time code and hand it to one person.</p></div><span class="badge">New code</span></div>
+  <div class="panel-head"><div><h2>Create a code</h2><p>Make a strong one-time code and hand it to one person. It must be redeemed within {{ ttl_mins }} minutes, works on one device, and deleting it later removes that member's access.</p></div><span class="badge">New code</span></div>
   <div class="panel-body">
     {% if servers %}
     <form method="get" action="/codes" class="row" style="gap:10px;margin:0 0 14px">
@@ -69,7 +69,7 @@
         {% for c in codes %}
           <tr style="border-top:1px solid var(--line)">
             <td style="padding:8px">{{ c.label or '-' }}</td>
-            <td style="padding:8px">{% if c.used_at %}<span class="badge off">Used</span>{% else %}<span class="badge live">Unused</span>{% endif %}</td>
+            <td style="padding:8px">{% if c.used_at %}<span class="badge off">Used</span>{% elif c.id in expired_ids %}<span class="badge off">Expired</span>{% else %}<span class="badge live">Unused</span>{% endif %}</td>
             <td style="padding:8px">{% if c.used_by_name %}{{ c.used_by_name }}{% if c.used_by_number %} <b>ID{{ '%04d' % c.used_by_number }}</b>{% endif %}{% else %}-{% endif %}</td>
             <td style="padding:8px">{{ (c.used_at | local) or '-' }}</td>
             <td style="padding:8px">{{ c.created_at.strftime('%b %d, %Y') }}</td>

@@ -233,6 +233,8 @@ def consume_web_signup_code_sync(code: str):
 # ------------------------- access code (owner-issued unlock for prompts + tutorials) -------------------------
 # Ambiguous characters (0/O, 1/I/L) are left out so a code is easy to read and type.
 _ACCESS_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+# A code must be redeemed within this many seconds of being generated.
+ACCESS_CODE_TTL = 180
 
 
 def normalize_access_code(code: str) -> str:
@@ -259,7 +261,11 @@ def redeem_access_code_sync(code: str, uid: int, name: str, guild_id: int):
     if len(norm) < 8:
         return (False, "Enter the full code the admin gave you (for example SYND-7K3P-9QXM-4T2R).", 0)
     ch = _hash_code(norm)
-    if not db.redeem_access_code(ch, uid, name):
+    status = db.redeem_access_code(ch, uid, name, max_age_seconds=ACCESS_CODE_TTL)
+    if status == "expired":
+        return (False, "That code expired - codes work for 3 minutes after the admin makes them. "
+                       "Ask the admin for a fresh code.", 0)
+    if status != "ok":
         return (False, "That code is invalid or was already used. Contact the admin to get your own code.", 0)
     reg, _ = db.register_user(guild_id, uid, name)
     db.set_registration_status(reg.id, "approved")

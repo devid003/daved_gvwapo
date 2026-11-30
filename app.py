@@ -377,10 +377,15 @@ async def codes_page(request):
     codes = await run(db.list_access_codes, gid or None, 300)
     counts = await run(db.access_code_counts, gid or None)
     rpanel_ch = await run(db.get_setting, f"rpanel_ch:{gid}", "") if gid else ""
+    now = db.utcnow()
+    ttl = security.ACCESS_CODE_TTL
+    expired_ids = {c.id for c in codes if c.used_at is None and c.created_at is not None
+                   and (now - c.created_at).total_seconds() > ttl}
     return templates.TemplateResponse(request=request, name="codes.html", context={
         "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
         "servers": servers, "gid": gid, "codes": codes, "counts": counts,
         "rpanel_ch": rpanel_ch, "new_code": request.session.pop("new_code", None),
+        "expired_ids": expired_ids, "ttl_mins": max(1, ttl // 60),
         "nav_path": "/codes", "tz": TZ_LABEL,
     })
 
@@ -397,6 +402,17 @@ async def codes_new(request):
     return redirect(f"/codes?guild_id={gid}" if gid else "/codes")
 
 
+async def _revoke_member_access(gid: int, uid: int, reason: str) -> None:
+    """Remove a member's prompt + tutorials access, free their device, strip the ID tag, and DM them."""
+    await run(db.delete_registration, gid, uid)
+    wu = await run(db.get_web_user_by_discord, uid)
+    if wu is not None:
+        await run(db.device_reset, wu.username)   # free the one-device lock
+        await run(db.delete_web_user, wu.id)       # remove the tutorials account
+    if discord_bot.bot.is_ready():
+        asyncio.create_task(_reset_aftermath(gid, [uid], reason))
+
+
 async def codes_delete(request):
     form, resp = await guarded_post(request)
     if resp:
@@ -405,8 +421,14 @@ async def codes_delete(request):
     raw = str(form.get("code_id", "")).strip()
     code_id = int(raw) if raw.isdigit() else 0
     if code_id:
+        row = await run(db.get_access_code, code_id)
         await run(db.delete_access_code, code_id)
-        flash(request, "Code deleted.")
+        revoked = ""
+        if row is not None and row.used_by_uid and gid:
+            await _revoke_member_access(gid, int(row.used_by_uid),
+                                        "Your access code was removed by the admin.")
+            revoked = " The member who redeemed it lost access and their device was freed."
+        flash(request, "Code deleted." + revoked)
     return redirect(f"/codes?guild_id={gid}" if gid else "/codes")
 
 
@@ -2560,6 +2582,11 @@ async def join_submit(request):
         flash(request, "Invalid or used signup code. Tap Open tutorials in Discord to get a new one.")
         return redirect("/join")
     uid, dname = info
+    existing = await run(db.get_web_user_by_discord, uid)
+    if existing is not None and existing.active:
+        flash(request, "You already have a lesson account, locked to one device. Log in with it, or ask the "
+                       "admin to reset your device or give you a new code.")
+        return redirect("/join")
     ok = await run(db.create_web_user, username, _hash_pw(password), uid, dname)
     if not ok:
         flash(request, "That username is taken. Tap Open tutorials again for a new code and try another name.")
