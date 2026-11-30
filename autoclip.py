@@ -79,7 +79,7 @@ def _highlight_starts(source: Path, duration: float, clip_seconds: int) -> list:
         capture_output=True, text=True, timeout=150
     )
     cuts = []
-    for match in re.finditer(r"pts_time:([0-9]+(?:\\.[0-9]+)?)", scan.stderr or ""):
+    for match in re.finditer(r"pts_time:([0-9]+(?:\.[0-9]+)?)", scan.stderr or ""):
         try:
             cuts.append(float(match.group(1)))
         except ValueError:
@@ -119,7 +119,7 @@ def _process(source: Path, folder: Path, orientation: str, clip_seconds: int, pr
     duration = _duration(source)
     if duration <= 0 or duration > MAX_SOURCE_SECONDS:
         raise ValueError("Hanggang 10 minutes lang ang source video sa free beta.")
-    width, height = (1080, 1920) if orientation == "portrait" else (1920, 1080)
+    width, height = (1080, 1920) if orientation == "portrait" else ((1080, 1080) if orientation == "square" else (1920, 1080))
     if progress:
         progress({"stage": "scanning", "current": 0, "total": 3, "percent": 3})
     starts = _highlight_starts(source, duration, clip_seconds)
@@ -221,7 +221,7 @@ async def create_clips(request):
     if suffix not in ALLOWED:
         return JSONResponse({"ok": False, "message": "MP4, MOV, M4V, MKV, o WEBM lang ang supported."}, status_code=400)
     orientation = str(form.get("orientation", "portrait"))
-    if orientation not in ("portrait", "landscape"):
+    if orientation not in ("portrait", "landscape", "square"):
         orientation = "portrait"
     try:
         clip_seconds = int(form.get("clip_seconds", "30"))
