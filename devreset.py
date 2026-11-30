@@ -84,9 +84,8 @@ def _reset_device_sync(uid: int, name: str = "", reason: str = "") -> tuple:
     wu = db.get_web_user_by_discord(uid)
     if wu is None:
         return False, "no_account"
-    clean_reason = " ".join((reason or "").split())[:500]
-    if not clean_reason:
-        return False, "reason_required"
+    request = next((r for r in db.list_device_reset_requests(150) if r.discord_id == uid and r.status != "done"), None)
+    clean_reason = " ".join(((request.reason if request else "") or reason or "Member did not provide a request reason").split())[:500]
     db.device_reset(wu.username)
     db.mark_device_requests_done(uid)
     db.add_device_log(
@@ -122,12 +121,7 @@ class _CodeModal(discord.ui.Modal):
         self.code = discord.ui.TextInput(
             label="Reset code", placeholder="The 6-character code the admin DMed you",
             min_length=4, max_length=16, required=True)
-        self.reason = discord.ui.TextInput(
-            label="Why do you need a device reset?",
-            placeholder="Example: I changed phone / browser or reinstalled my browser.",
-            style=discord.TextStyle.paragraph, min_length=5, max_length=500, required=True)
         self.add_item(self.code)
-        self.add_item(self.reason)
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
@@ -136,15 +130,11 @@ class _CodeModal(discord.ui.Modal):
             await interaction.followup.send(
                 "That code is wrong or expired. Ask the admin to send you a new one.", ephemeral=True)
             return
-        reason = " ".join(str(self.reason.value).split())[:500]
-        done, info = await run(_reset_device_sync, interaction.user.id, str(interaction.user), reason)
+        done, info = await run(_reset_device_sync, interaction.user.id, str(interaction.user), "")
         if done:
             await interaction.followup.send(
                 "Done! Your device lock was reset. You can now log in on your new device.", ephemeral=True)
             await _notify_owners(interaction.user, "redeemed a reset code - device cleared")
-        elif info == "reason_required":
-            await interaction.followup.send(
-                "Please provide a reason for the reset.", ephemeral=True)
         elif info == "no_account":
             await interaction.followup.send(
                 "Your code worked, but I couldn't find a website account linked to your Discord. "
@@ -152,6 +142,32 @@ class _CodeModal(discord.ui.Modal):
         else:
             await interaction.followup.send(
                 "Something went wrong resetting your device. Please tell the admin.", ephemeral=True)
+
+
+class _RequestModal(discord.ui.Modal):
+    def __init__(self):
+        super().__init__(title="Request a device reset", timeout=None)
+        self.reason = discord.ui.TextInput(
+            label="Why do you need a device reset?",
+            placeholder="Example: I changed my phone or reinstalled my browser.",
+            style=discord.TextStyle.paragraph, min_length=5, max_length=500, required=True)
+        self.add_item(self.reason)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        uid = interaction.user.id
+        wu = await run(db.get_web_user_by_discord, uid)
+        username = wu.username if wu else ""
+        reason = " ".join(str(self.reason.value).split())[:500]
+        await run(db.add_device_reset_request, interaction.guild_id or 0, uid,
+                  str(interaction.user), username, reason)
+        if wu is None:
+            await interaction.followup.send(
+                "Your reason was sent to the admin. No website account is linked to this Discord yet.", ephemeral=True)
+        else:
+            await interaction.followup.send(
+                "Your device-reset request and reason were sent to the admin.", ephemeral=True)
+        await _notify_owners(interaction.user, "requested a device reset")
 
 
 async def _notify_owners(user, what: str) -> None:
@@ -171,11 +187,7 @@ async def _notify_owners(user, what: str) -> None:
 async def on_component(interaction: discord.Interaction, cid: str):
     try:
         if cid == "dvr:request":
-            await interaction.response.defer(ephemeral=True, thinking=True)
-            uid = interaction.user.id
-            wu = await run(db.get_web_user_by_discord, uid)
-            username = wu.username if wu else ""
-            await run(db.add_device_reset_request, interaction.guild_id or 0, uid, str(interaction.user), username)
+            await interaction.response.send_modal(_RequestModal())
             if wu is None:
                 await interaction.followup.send(
                     "I've logged your request. I couldn't find a website account linked to your Discord yet, "
