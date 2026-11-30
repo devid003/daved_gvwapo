@@ -71,6 +71,12 @@ class MaintenanceGate(BaseHTTPMiddleware):
     """Block member-facing tools during maintenance; authenticated admins retain access."""
     async def dispatch(self, request, call_next):
         path = request.url.path
+        # ADMIN_PATH exposes the dashboard under /<secret-prefix>/... . Normalize
+        # that external prefix before applying maintenance allowlists so an
+        # authenticated admin keeps access to the dashboard while maintenance is ON.
+        admin_prefix = "/" + os.getenv("ADMIN_PATH", "").strip("/")
+        if admin_prefix != "/" and (path == admin_prefix or path.startswith(admin_prefix + "/")):
+            path = path[len(admin_prefix):] or "/"
         maintenance_on = await run(db.get_setting, "site_maintenance", "0") == "1"
         # Keep only the admin control panel available to authenticated admins.
         admin_paths = {
