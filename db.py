@@ -1144,11 +1144,26 @@ def device_check(username: str, user_id: int, token_hash: str, label: str, mode:
 
 
 def device_reset(username: str) -> None:
+    """Clear the device lock and ALWAYS start the 17-hour reset cooldown.
+
+    Keep a MemberDevice row even when the member had no linked device yet;
+    otherwise there is nowhere to persist last_reset_at and the cooldown can
+    be bypassed by redeeming another code.
+    """
+    username = (username or "").strip()[:40]
+    if not username:
+        return
+    now = utcnow()
     with Session.begin() as s:
         d = s.scalars(select(MemberDevice).where(MemberDevice.username == username)).first()
-        if d is not None:
+        if d is None:
+            d = MemberDevice(username=username, user_id=0, token_hash="", label="",
+                             blocked=0, blocked_label="", blocked_at=None,
+                             last_reset_at=now)
+            s.add(d)
+        else:
             d.token_hash, d.label, d.blocked, d.blocked_label, d.blocked_at = "", "", 0, "", None
-            d.last_reset_at = utcnow()
+            d.last_reset_at = now
 
 
 def device_last_reset_at(username: str):
