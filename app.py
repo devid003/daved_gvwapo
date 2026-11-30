@@ -4466,7 +4466,7 @@ async def device_resets_page(request):
     for r in rows:
         locked = await run(db.device_locked, r.username) if r.username else False
         items.append({"id": r.id, "discord_id": r.discord_id, "discord_name": r.discord_name,
-                      "username": r.username, "status": r.status, "locked": locked, "when": _ago(r.created_at)})
+                      "username": r.username, "reason": r.reason, "status": r.status, "locked": locked, "when": _ago(r.created_at)})
     return templates.TemplateResponse(request=request, name="device_resets.html", context={
         "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
         "servers": servers, "gid": gid,
@@ -4492,10 +4492,6 @@ async def device_reset_now(request):
     if not uid and rid:
         req = await run(db.get_device_reset_request, rid)
         uid = req.discord_id if req else 0
-    reason = " ".join(str(form.get("reason", "")).split())[:500]
-    if len(reason) < 5:
-        flash(request, "Please enter a reset reason (at least 5 characters).")
-        return redirect(back)
     if not uid:
         flash(request, "Enter a valid Discord User ID.")
         return redirect(back)
@@ -4503,11 +4499,13 @@ async def device_reset_now(request):
     if wu is None:
         flash(request, "No website account is linked to that Discord ID.")
         return redirect(back)
+    req = await run(db.get_device_reset_request, rid) if rid else None
+    reason = req.reason if req and req.reason else "Admin-initiated reset without a member request"
     await run(db.device_reset, wu.username)
     await run(db.mark_device_requests_done, uid)
     await run(db.add_device_log, "web", "", "", "device_reset",
               f"STATUS: DONE | Admin reset device lock for {wu.username} "
-              f"(Discord ID {uid}) | REASON: {reason}",
+              f"(Discord ID {uid}) | MEMBER REASON: {reason}",
               "device-resets", request.headers.get("user-agent", ""), _client_ip(request))
     note = ""
     b = discord_bot.bot
