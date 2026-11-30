@@ -91,6 +91,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
                      "/verify", "/verify/save", "/verify/panel", "/verify/panel/remove", "/verify/generate",
                      "/feedback", "/feedback/save", "/feedback/panel", "/feedback/panel/remove", "/feedback/delete", "/feedback/test",
                      "/device-resets", "/device-resets/save", "/device-resets/panel", "/device-resets/panel/remove",
+                     "/device-resets/link-account",
                      "/device-resets/reset", "/device-resets/send-code", "/device-resets/delete",
                      "/image/toggle", "/maintenance/toggle", "/uploads", "/antinuke",
                      "/antinuke/save", "/links", "/links/save", "/links/invites",
@@ -4599,6 +4600,35 @@ async def device_reset_delete(request):
     return redirect(_dvr_back(gid))
 
 
+async def device_reset_link_account(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    username = str(form.get("username", "")).strip()
+    discord_id = parse_id(form.get("discord_id")) or 0
+    if not username or not discord_id:
+        flash(request, "Enter both the exact website username and Discord User ID.")
+        return redirect(_dvr_back(gid))
+    discord_name = ""
+    b = discord_bot.bot
+    if b.is_ready():
+        try:
+            member = b.get_user(discord_id) or await b.fetch_user(discord_id)
+            discord_name = str(member)
+        except Exception:
+            pass
+    result = await run(db.link_web_user_discord, username, discord_id, discord_name)
+    messages = {
+        "linked": f"Linked '{username}' to Discord ID {discord_id}. Existing open reset request updated.",
+        "no_user": f"Website username '{username}' was not found. Check the spelling.",
+        "discord_in_use": "That Discord ID is already linked to another website account. No changes were made.",
+        "invalid": "Enter a valid website username and Discord User ID.",
+    }
+    flash(request, messages.get(result, "Could not link the account."))
+    return redirect(_dvr_back(gid))
+
+
 async def device_reset_channel_save(request):
     form, resp = await guarded_post(request)
     if resp:
@@ -5204,6 +5234,7 @@ app = Starlette(
         Route("/feedback/test", feedback_test, methods=["POST"]),
         Route("/device-resets", device_resets_page),
         Route("/device-resets/save", device_reset_channel_save, methods=["POST"]),
+        Route("/device-resets/link-account", device_reset_link_account, methods=["POST"]),
         Route("/device-resets/panel", device_reset_panel_post, methods=["POST"]),
         Route("/device-resets/panel/remove", device_reset_panel_remove, methods=["POST"]),
         Route("/device-resets/reset", device_reset_now, methods=["POST"]),
