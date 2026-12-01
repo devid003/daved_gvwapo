@@ -388,6 +388,8 @@ async def codes_page(request):
     codes = await run(db.list_access_codes, gid or None, 300)
     counts = await run(db.access_code_counts, gid or None)
     rpanel_ch = await run(db.get_setting, f"rpanel_ch:{gid}", "") if gid else ""
+    redeem_log_ch = await run(db.get_setting, f"redeem_log_ch:{gid}", "") if gid else ""
+    redeem_log_on = (await run(db.get_setting, f"redeem_log_on:{gid}", "0") == "1") if gid else False
     now = db.utcnow()
     ttl = security.ACCESS_CODE_TTL
     expired_ids = {c.id for c in codes if c.used_at is None and c.created_at is not None
@@ -396,8 +398,54 @@ async def codes_page(request):
         "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
         "servers": servers, "gid": gid, "codes": codes, "counts": counts,
         "rpanel_ch": rpanel_ch, "new_code": request.session.pop("new_code", None),
+        "redeem_log_ch": redeem_log_ch, "redeem_log_on": redeem_log_on,
         "expired_ids": expired_ids, "ttl_mins": max(1, ttl // 60),
         "nav_path": "/codes", "tz": TZ_LABEL,
+    })
+
+
+async def codes_log_save(request):
+    """Save the owner-selected Discord channel for successful redeem notifications."""
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    channel_id = str(form.get("channel", "")).strip()
+    enabled = str(form.get("enabled", "")) == "1"
+    if not gid:
+        flash(request, "Choose a server first.")
+        return redirect("/codes")
+    if enabled:
+        if not channel_id.isdigit():
+            flash(request, "Enter a valid Discord channel ID or turn off Discord notifications.")
+            return redirect(f"/codes?guild_id={gid}")
+        import discord
+        channel = discord_bot.bot.get_channel(int(channel_id)) if discord_bot.bot.is_ready() else None
+        if channel is None and discord_bot.bot.is_ready():
+            try:
+                channel = await discord_bot.bot.fetch_channel(int(channel_id))
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                channel = None
+        if channel is None or getattr(getattr(channel, "guild", None), "id", None) != gid or not hasattr(channel, "send"):
+            flash(request, "That channel is unavailable or does not belong to the selected server.")
+            return redirect(f"/codes?guild_id={gid}")
+    await run(db.set_setting, f"redeem_log_ch:{gid}", channel_id if enabled else "")
+    await run(db.set_setting, f"redeem_log_on:{gid}", "1" if enabled else "0")
+    flash(request, "Redeem Logcat settings saved.")
+    return redirect(f"/codes?guild_id={gid}")
+
+
+async def redeem_logcat_page(request):
+    """Admin-only web view of successful access-code redemptions."""
+    if not authed(request):
+        return redirect("/login")
+    data = await run(db.overview)
+    servers = data["servers"]
+    gid = parse_id(request.query_params.get("guild_id")) or (servers[0].guild_id if servers else 0)
+    rows = await run(db.list_redeem_logs, gid or None, 500)
+    return templates.TemplateResponse(request=request, name="redeem_logcat.html", context={
+        "rows": rows, "servers": servers, "gid": gid, "tz": TZ_LABEL,
+        "nav_path": "/redeem-logcat",
     })
 
 
@@ -5228,6 +5276,8 @@ app = Starlette(
         Route("/tickets/save", tickets_save, methods=["POST"]),
         Route("/tickets/ai/save", tickets_ai_save, methods=["POST"]),
         Route("/codes", codes_page),
+        Route("/codes/log/save", codes_log_save, methods=["POST"]),
+        Route("/redeem-logcat", redeem_logcat_page),
         Route("/codes/new", codes_new, methods=["POST"]),
         Route("/codes/delete", codes_delete, methods=["POST"]),
         Route("/codes/panel", codes_panel_post, methods=["POST"]),
