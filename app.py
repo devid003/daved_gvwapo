@@ -1502,11 +1502,15 @@ async def security_tag_ban_save(request):
         if tag and tag.casefold() not in {x.casefold() for x in tags}:
             tags.append(tag[:32])
     dm = str(form.get("dm", "")).strip()[:1000]
+    action = str(form.get("action", "kick")).lower()
+    if action not in ("kick", "ban"):
+        action = "kick"
     if enabled and not tags:
         flash(request, "Add at least one Server Tag before enabling Auto Ban.")
         return redirect("/security")
     await run(db.set_setting, f"tag_ban_on:{gid}", "1" if enabled else "0")
     await run(db.set_setting, f"tag_ban_tags:{gid}", "\n".join(tags))
+    await run(db.set_setting, f"tag_ban_action:{gid}", action)
     await run(db.set_setting, f"tag_ban_dm:{gid}", dm)
     flash(request, "Tag Ban settings saved.")
     return redirect("/security")
@@ -2159,7 +2163,8 @@ async def security_page_v2(request):
             "options": [(c.id, c.name) for c in guild.text_channels] if guild else [],
             "tag_ban_on": await run(db.get_setting, f"tag_ban_on:{s.guild_id}", "0") == "1",
             "tag_ban_tags": await run(db.get_setting, f"tag_ban_tags:{s.guild_id}", ""),
-            "tag_ban_dm": await run(db.get_setting, f"tag_ban_dm:{s.guild_id}", "Your account was automatically banned from {server} because your Discord Server Tag ({tag}) is not allowed."),
+            "tag_ban_action": await run(db.get_setting, f"tag_ban_action:{s.guild_id}", "kick"),
+            "tag_ban_dm": await run(db.get_setting, f"tag_ban_dm:{s.guild_id}", "You have been removed from {server} because your Discord Server Tag ({tag}) is not allowed."),
         })
     ctx = await _security_lists(request)
     ctx.update({
