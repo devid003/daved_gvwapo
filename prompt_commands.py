@@ -132,6 +132,41 @@ async def _redeem_reply(gid: int, user) -> dict:
                        "or **Open tutorials** to watch on the website."}
 
 
+async def _send_redeem_log(interaction: discord.Interaction, raw_code: str, number: int) -> None:
+    """Send a successful redeem event to the admin-selected Discord channel, if enabled."""
+    gid = interaction.guild_id or 0
+    if not gid:
+        return
+    enabled = await run(db.get_setting, f"redeem_log_on:{gid}", "0")
+    channel_id = await run(db.get_setting, f"redeem_log_ch:{gid}", "")
+    if enabled != "1" or not str(channel_id).isdigit():
+        return
+    channel = bot.get_channel(int(channel_id))
+    if channel is None:
+        try:
+            channel = await bot.fetch_channel(int(channel_id))
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            log.warning("Redeem Logcat channel %s is unavailable", channel_id)
+            return
+    if getattr(getattr(channel, "guild", None), "id", None) != gid:
+        log.warning("Redeem Logcat channel %s does not belong to server %s", channel_id, gid)
+        return
+    normalized = security.normalize_access_code(raw_code)
+    suffix = normalized[-4:] if len(normalized) >= 4 else "****"
+    masked = f"SYND-****-****-{suffix}"
+    embed = discord.Embed(title="REDEEM KEY — SUCCESS", color=0x1F9D4D, timestamp=discord.utils.utcnow())
+    embed.add_field(name="Member Information", value=(f"Username: {interaction.user.name}\n" +
+                    f"Discord Name: {interaction.user}\nDiscord ID: {interaction.user.id}"), inline=False)
+    embed.add_field(name="Key Information", value=(f"Key: `{masked}`\nStatus: `USED`\n" +
+                    f"Member ID: `ID{number:04d}`"), inline=False)
+    embed.add_field(name="Result", value="Successfully redeemed", inline=False)
+    embed.set_footer(text="$yndicate Security Logs")
+    try:
+        await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+    except (discord.Forbidden, discord.HTTPException) as exc:
+        log.warning("Could not post redeem Logcat to channel %s: %s", channel_id, exc)
+
+
 class AccessCodeModal(discord.ui.Modal):
     """Pops up on Verify / Get prompt access. The member types the code the admin gave them."""
     def __init__(self, gid: int):
@@ -153,6 +188,7 @@ class AccessCodeModal(discord.ui.Modal):
                     self.gid, interaction.user.id, interaction.user.display_name, number)
             except Exception:
                 log.exception("Could not set nickname after redeem for %s", interaction.user.id)
+            await _send_redeem_log(interaction, str(self.code.value), number)
         await interaction.followup.send(msg, ephemeral=True)
 
 
