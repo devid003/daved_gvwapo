@@ -220,6 +220,20 @@ class RedeemLog(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
 
+
+
+class InviteStat(Base):
+    """Successful member joins attributed to an invite creator, grouped per server."""
+    __tablename__ = "invite_stats"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    inviter_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    inviter_name: Mapped[str] = mapped_column(String(200), default="")
+    invite_code: Mapped[str] = mapped_column(String(32), default="")
+    total: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class Video(Base):
     """A tutorial video (Google Drive). Managed on the dashboard, no redeploy."""
     __tablename__ = "videos"
@@ -1877,6 +1891,31 @@ def set_setting(key: str, value) -> None:
 
 
 # ---------- dashboard ----------
+
+def record_invite_use(guild_id: int, inviter_id: int, inviter_name: str, invite_code: str = "") -> None:
+    with Session.begin() as s:
+        row = s.scalar(select(InviteStat).where(
+            InviteStat.guild_id == guild_id, InviteStat.inviter_id == inviter_id
+        ).limit(1))
+        if row is None:
+            row = InviteStat(guild_id=guild_id, inviter_id=inviter_id,
+                             inviter_name=(inviter_name or str(inviter_id))[:200], total=0)
+            s.add(row)
+        row.inviter_name = (inviter_name or str(inviter_id))[:200]
+        row.invite_code = (invite_code or "")[:32]
+        row.total = int(row.total or 0) + 1
+        row.updated_at = utcnow()
+
+
+def top_inviters(guild_id: int, limit: int = 10) -> list[dict]:
+    with Session() as s:
+        rows = s.scalars(select(InviteStat).where(InviteStat.guild_id == guild_id)
+                         .order_by(InviteStat.total.desc(), InviteStat.updated_at.asc())
+                         .limit(max(1, min(int(limit), 50)))).all()
+        return [{"inviter_id": int(r.inviter_id), "inviter_name": r.inviter_name,
+                 "total": int(r.total or 0)} for r in rows]
+
+
 def public_stats() -> dict:
     """Safe aggregate numbers for the public landing page (no names or IDs)."""
     with Session() as s:
