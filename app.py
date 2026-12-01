@@ -1068,9 +1068,6 @@ async def antinuke_page(request):
             "log": cfg["log"],
             "status": st,
             "options": [(c.id, c.name) for c in guild.text_channels] if guild else [],
-            "tag_ban_on": await run(db.get_setting, f"tag_ban_on:{s.guild_id}", "0") == "1",
-            "tag_ban_tags": await run(db.get_setting, f"tag_ban_tags:{s.guild_id}", ""),
-            "tag_ban_dm": await run(db.get_setting, f"tag_ban_dm:{s.guild_id}", "Your account was automatically banned from {server} because your Discord Server Tag ({tag}) is not allowed."),
         })
     ctx = {
         "csrf": csrf_token(request),
@@ -2160,6 +2157,9 @@ async def security_page_v2(request):
             "role_ok": bool(role and me and me.top_role > role),
             "phone": security.phone_required(guild) if guild else False,
             "options": [(c.id, c.name) for c in guild.text_channels] if guild else [],
+            "tag_ban_on": await run(db.get_setting, f"tag_ban_on:{s.guild_id}", "0") == "1",
+            "tag_ban_tags": await run(db.get_setting, f"tag_ban_tags:{s.guild_id}", ""),
+            "tag_ban_dm": await run(db.get_setting, f"tag_ban_dm:{s.guild_id}", "Your account was automatically banned from {server} because your Discord Server Tag ({tag}) is not allowed."),
         })
     ctx = await _security_lists(request)
     ctx.update({
