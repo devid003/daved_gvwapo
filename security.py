@@ -1038,19 +1038,29 @@ async def on_member_join(member: discord.Member):
                 await member.send(message[:1900])
             except (discord.Forbidden, discord.HTTPException):
                 log.info("TAG BAN: Could not DM %s (DMs closed or unavailable)", member)
+            action = await run(db.get_setting, f"tag_ban_action:{guild.id}", "kick")
+            action = action if action in ("kick", "ban") else "kick"
             try:
-                await member.ban(reason=f"TAG BAN: blocked Discord Server Tag '{member_tag}'")
+                if action == "ban":
+                    await member.ban(reason=f"TAG BAN: blocked Discord Server Tag '{member_tag}'")
+                    status = "banned"
+                    action_label = "banned"
+                else:
+                    await member.kick(reason=f"TAG BAN: blocked Discord Server Tag '{member_tag}'")
+                    status = "kicked"
+                    action_label = "kicked"
             except (discord.Forbidden, discord.HTTPException) as exc:
-                log.warning("TAG BAN failed for %s in %s: %s; continuing normal join security", member, guild.name, exc)
+                log.warning("TAG BAN %s failed for %s in %s: %s; continuing normal join security", action, member, guild.name, exc)
             else:
                 join_id = await run(db.add_join, guild.id, member.id, str(member),
                                     member.display_avatar.url if member.display_avatar else "",
-                                    _naive_utc(member.created_at), f"Auto-banned: blocked Server Tag {member_tag}", "banned")
-                log.warning("TAG BAN: banned %s from %s for Server Tag %s", member, guild.name, member_tag)
+                                    _naive_utc(member.created_at), f"Auto-{action_label}: blocked Server Tag {member_tag}", status)
+                log.warning("TAG BAN: %s %s from %s for Server Tag %s", action_label, member, guild.name, member_tag)
                 await sync_join_report(join_id)
-                embed = discord.Embed(title="TAG BAN — Member automatically banned", color=0xB42318)
+                embed = discord.Embed(title=f"TAG BAN — Member automatically {action_label}", color=0xB42318)
                 embed.add_field(name="Member", value=f"{member} ({member.id})", inline=False)
                 embed.add_field(name="Matched tag", value=f"{member_tag}", inline=True)
+                embed.add_field(name="Action", value=action_label.title(), inline=True)
                 embed.add_field(name="Server", value=guild.name, inline=True)
                 await notify(guild, embed)
                 return
