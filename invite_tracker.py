@@ -127,9 +127,3 @@ async def top_invites_scheduler():
 async def _wait_ready():
     await bot.wait_until_ready()
 
-
-bot.add_listener(on_ready, "on_ready")
-bot.add_listener(on_guild_join, "on_guild_join")
-bot.add_listener(on_invite_create, "on_invite_create")
-bot.add_listener(on_invite_delete, "on_invite_delete")
-bot.add_listener(on_member_join, "on_member_join")
