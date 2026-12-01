@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Redeem Logcat{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>Redeem Key Logcat</h1><p>Successful access-code redemptions recorded by the system.</p></div>
+  <a class="btn" href="/codes{% if gid %}?guild_id={{ gid }}{% endif %}">Back to Access Codes</a>
+</div>
+{% if servers %}
+<section class="panel"><div class="panel-body">
+  <form method="get" action="/redeem-logcat" class="row" style="gap:10px">
+    <label class="field" style="margin:0">Server
+      <select name="guild_id" onchange="this.form.submit()">
+        {% for server in servers %}<option value="{{ server.guild_id }}" {{ "selected" if server.guild_id == gid else "" }}>{{ server.name or server.guild_id }}</option>{% endfor %}
+      </select>
+    </label>
+  </form>
+</div></section>
+{% endif %}
+<div class="strip">
+  <div><div class="v">{{ rows|length }}</div><div class="k">Recent successful redeems</div></div>
+  <div><div class="v">SUCCESS</div><div class="k">Event status</div></div>
+</div>
+<section class="panel">
+  <div class="panel-head"><div><h2>Redeem activity</h2><p>Newest events first. Full access codes are never stored or displayed.</p></div></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Member</th><th>Discord ID</th><th>Masked key</th><th>Member ID</th><th>Date / time ({{ tz }})</th><th>Result</th></tr></thead>
+    <tbody>
+    {% for row in rows %}
+      <tr>
+        <td><b>{{ row.username or "Unknown" }}</b></td>
+        <td class="mono">{{ row.user_id }}</td>
+        <td><code>{{ row.masked_code }}</code></td>
+        <td><b>ID{{ "%04d" % row.member_number }}</b></td>
+        <td class="nowrap">{{ row.created_at | local }}</td>
+        <td><span class="badge live">Successfully redeemed</span></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="muted">No successful redeem events yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endblock %}
