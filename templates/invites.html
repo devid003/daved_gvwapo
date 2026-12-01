@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Top Inviters{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Top Inviters</h1><p>Track successful joins from invite links and schedule leaderboard posts.</p></div><span class="badge {{ 'live' if online else 'off' }}">{{ 'Bot online' if online else 'Bot offline' }}</span></div>
+{% if flash %}<div class="flash" role="status">{{ flash }}</div>{% endif %}
+<section class="panel">
+  <div class="panel-head"><div><h2>Leaderboard settings</h2><p>Settings are saved separately for each approved server.</p></div></div>
+  <div class="panel-body">
+    <form method="get" action="/invites" class="row" style="margin-bottom:18px">
+      <label class="field" style="min-width:min(320px,100%)">Select server
+        <select name="guild_id" onchange="this.form.submit()" required>
+          {% for s in servers %}<option value="{{ s.guild_id }}" {{ 'selected' if s.guild_id == guild_id }}>{{ s.name or s.guild_id }} · {{ s.guild_id }}</option>{% endfor %}
+        </select>
+      </label>
+    </form>
+    {% if guild_id %}
+    <form method="post" action="/invites/save" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;align-items:end">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="guild_id" value="{{ guild_id }}">
+      <label class="field">Notification Channel ID<input type="text" name="channel_id" value="{{ channel_id }}" placeholder="Discord channel ID" required inputmode="numeric"></label>
+      <label class="field">Update interval (minutes)<input type="number" name="interval_minutes" value="{{ interval_minutes }}" min="1" max="525600" required></label>
+      <label class="field" style="display:flex;flex-direction:row;align-items:center;gap:9px;padding:10px 0"><input type="checkbox" name="enabled" value="1" {{ 'checked' if enabled }}> Enable automatic leaderboard notifications</label>
+      <div><button class="btn primary">Save settings</button></div>
+    </form>
+    {% else %}
+    <div class="empty">Add an approved server first to configure Top Inviters.</div>
+    {% endif %}
+    <p class="muted small" style="margin:14px 0 0">The bot needs <b>Manage Server</b> permission to read invite usage, plus View Channel, Send Messages, and Embed Links in the notification channel. Tracking begins after the bot loads the server's current invite snapshot. Joins while the bot is offline, vanity URL joins, and other unidentifiable joins may not be attributed.</p>
+  </div>
+</section>
+<section class="panel">
+  <div class="panel-head"><div><h2>Current Top 10</h2><p>{{ guild_name }} · successful joins attributed to invite creators</p></div><span class="badge">{{ rows|length }} tracked inviters</span></div>
+  {% if rows %}<div class="scroll"><table><tr><th>Rank</th><th>Inviter</th><th>Discord ID</th><th>Successful invites</th></tr>{% for row in rows %}<tr><td><b>#{{ loop.index }}</b></td><td>{{ row.inviter_name }}</td><td class="mono">{{ row.inviter_id }}</td><td><b>{{ row.total }}</b></td></tr>{% endfor %}</table></div>{% else %}<div class="empty">No tracked invite joins yet. New joins will appear when the bot can identify the invite used.</div>{% endif %}
+</section>
+{% endblock %}
