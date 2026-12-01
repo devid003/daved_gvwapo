@@ -1497,7 +1497,7 @@ async def security_tag_ban_save(request):
     enabled = str(form.get("on", "")) == "1"
     tags_raw = str(form.get("tags", ""))[:2000]
     tags = []
-    for item in tags_raw.replace("\\r", "\\n").replace(",", "\\n").splitlines():
+    for item in tags_raw.replace("\r", "\n").replace(",", "\n").splitlines():
         tag = item.strip().lstrip("#").strip()
         if tag and tag.casefold() not in {x.casefold() for x in tags}:
             tags.append(tag[:32])
@@ -1506,7 +1506,7 @@ async def security_tag_ban_save(request):
         flash(request, "Add at least one Server Tag before enabling Auto Ban.")
         return redirect("/security")
     await run(db.set_setting, f"tag_ban_on:{gid}", "1" if enabled else "0")
-    await run(db.set_setting, f"tag_ban_tags:{gid}", "\\n".join(tags))
+    await run(db.set_setting, f"tag_ban_tags:{gid}", "\n".join(tags))
     await run(db.set_setting, f"tag_ban_dm:{gid}", dm)
     flash(request, "Tag Ban settings saved.")
     return redirect("/security")
