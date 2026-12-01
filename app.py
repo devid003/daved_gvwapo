@@ -102,7 +102,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
                      "/ip-locator/lookup", "/device-logs", "/api/device-logs",
                      "/api/android-logcat", "/android-logcat", "/security",
                      "/security/gate", "/security/log", "/security/approve-web",
-                     "/security/panel", "/security/panel/remove", "/security/reset", "/security/decide",
+                     "/security/panel", "/security/panel/remove", "/security/reset", "/security/decide", "/security/tag-ban/save",
                      "/members", "/member", "/member/warn", "/member/unwarn",
                      "/member/export", "/name-history", "/daily", "/daily/save",
                      "/daily/send", "/api/overview/live", "/api/security/live", "/logcat", "/api/logcat",
@@ -1068,6 +1068,9 @@ async def antinuke_page(request):
             "log": cfg["log"],
             "status": st,
             "options": [(c.id, c.name) for c in guild.text_channels] if guild else [],
+            "tag_ban_on": await run(db.get_setting, f"tag_ban_on:{s.guild_id}", "0") == "1",
+            "tag_ban_tags": await run(db.get_setting, f"tag_ban_tags:{s.guild_id}", ""),
+            "tag_ban_dm": await run(db.get_setting, f"tag_ban_dm:{s.guild_id}", "Your account was automatically banned from {server} because your Discord Server Tag ({tag}) is not allowed."),
         })
     ctx = {
         "csrf": csrf_token(request),
@@ -1483,6 +1486,32 @@ async def security_log(request):
     ch = str(form.get("channel", "")).strip()
     await run(db.set_setting, f"gate_log:{gid}", ch if ch.isdigit() else "")
     flash(request, "Notification channel saved.")
+    return redirect("/security")
+
+
+async def security_tag_ban_save(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid, guild = await _approved_guild(form)
+    if gid is None:
+        flash(request, "That server is not approved.")
+        return redirect("/security")
+    enabled = str(form.get("on", "")) == "1"
+    tags_raw = str(form.get("tags", ""))[:2000]
+    tags = []
+    for item in tags_raw.replace("\\r", "\\n").replace(",", "\\n").splitlines():
+        tag = item.strip().lstrip("#").strip()
+        if tag and tag.casefold() not in {x.casefold() for x in tags}:
+            tags.append(tag[:32])
+    dm = str(form.get("dm", "")).strip()[:1000]
+    if enabled and not tags:
+        flash(request, "Add at least one Server Tag before enabling Auto Ban.")
+        return redirect("/security")
+    await run(db.set_setting, f"tag_ban_on:{gid}", "1" if enabled else "0")
+    await run(db.set_setting, f"tag_ban_tags:{gid}", "\\n".join(tags))
+    await run(db.set_setting, f"tag_ban_dm:{gid}", dm)
+    flash(request, "Tag Ban settings saved.")
     return redirect("/security")
 
 
@@ -5392,6 +5421,7 @@ app = Starlette(
         Route("/api/android-logcat", android_logcat_ingest, methods=["POST"]),
         Route("/android-logcat", android_logcat_page),
         Route("/security", security_page_v2),
+        Route("/security/tag-ban/save", security_tag_ban_save, methods=["POST"]),
         Route("/security/gate", security_gate, methods=["POST"]),
         Route("/security/log", security_log, methods=["POST"]),
         Route("/security/approve-web", security_approve_web, methods=["POST"]),
