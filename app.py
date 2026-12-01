@@ -49,8 +49,8 @@ import daily_word  # noqa: E402  (motivation + Bible verse at 6 AM, 3 PM, 10 PM)
 import autoedit  # noqa: E402  (Auto edit: whole videos from a niche, for members the owner picks)
 import autoclip  # noqa: E402 (free watermark-free source video clipping)
 import aivideo  # noqa: E402 (free AI text-to-video via Hugging Face free credits)
-import voice_over  # noqa: E402
-import invite_tracker  # noqa: E402  (invite attribution + scheduled Top Inviters) (free keyless voice-over studio)
+import voice_over  # noqa: E402  (free keyless voice-over studio)
+import invite_tracker  # noqa: E402  (invite attribution + scheduled Top Inviters)
 
 # Accept either POLLINATIONS_KEY or POLLINATIONS_TOKEN (render.yaml set TOKEN; the code reads KEY).
 if not os.getenv("POLLINATIONS_KEY", "").strip() and os.getenv("POLLINATIONS_TOKEN", "").strip():
