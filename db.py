@@ -208,6 +208,18 @@ class AccessCode(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class RedeemLog(Base):
+    """Successful access-code redemptions for the admin web Logcat and Discord notifications."""
+    __tablename__ = "redeem_logs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, index=True, default=0)
+    user_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    username: Mapped[str] = mapped_column(String(120), default="")
+    masked_code: Mapped[str] = mapped_column(String(40), default="")
+    member_number: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
 class Video(Base):
     """A tutorial video (Google Drive). Managed on the dashboard, no redeploy."""
     __tablename__ = "videos"
@@ -884,6 +896,23 @@ def access_code_counts(guild_id: int | None = None) -> dict:
         rows = list(s.scalars(q))
         used = sum(1 for r in rows if r.used_at is not None)
         return {"total": len(rows), "used": used, "unused": len(rows) - used}
+
+
+def add_redeem_log(guild_id: int, user_id: int, username: str,
+                   masked_code: str, member_number: int = 0) -> None:
+    with Session.begin() as s:
+        s.add(RedeemLog(guild_id=guild_id, user_id=user_id,
+                        username=(username or "")[:120],
+                        masked_code=(masked_code or "")[:40],
+                        member_number=int(member_number or 0)))
+
+
+def list_redeem_logs(guild_id: int | None = None, limit: int = 300) -> list:
+    with Session() as s:
+        q = select(RedeemLog)
+        if guild_id:
+            q = q.where(RedeemLog.guild_id == guild_id)
+        return list(s.scalars(q.order_by(RedeemLog.created_at.desc()).limit(max(1, min(int(limit), 1000)))))
 
 
 # ---------- prompt usage ----------
