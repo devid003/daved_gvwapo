@@ -413,8 +413,8 @@ async def codes_log_save(request):
     gid = parse_id(form.get("guild_id")) or 0
     channel_id = str(form.get("channel", "")).strip()
     enabled = str(form.get("enabled", "")) == "1"
-    if not gid:
-        flash(request, "Choose a server first.")
+    if not gid or gid not in await run(db.allowed_guild_ids):
+        flash(request, "Choose an approved server first.")
         return redirect("/codes")
     if enabled:
         if not channel_id.isdigit():
