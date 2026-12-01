@@ -123,6 +123,8 @@ class ImageBot(discord.Client):
         intents = discord.Intents.default()
         # Needed to see who joins (join gate). Turn on "Server Members Intent" in the Developer Portal.
         intents.members = os.getenv("MEMBERS_INTENT", "true").lower() not in ("0", "false", "no", "off")
+        # Invite create/delete gateway events keep the invite-use snapshot accurate.
+        intents.invites = True
         # Needed to read message text so the link filter can see links. Turn on "Message Content Intent" too.
         intents.message_content = os.getenv("MESSAGE_CONTENT_INTENT", "true").lower() not in ("0", "false", "no", "off")
         super().__init__(intents=intents)
