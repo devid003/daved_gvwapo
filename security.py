@@ -1039,7 +1039,10 @@ async def on_member_join(member: discord.Member):
             except (discord.Forbidden, discord.HTTPException):
                 log.info("TAG BAN: Could not DM %s (DMs closed or unavailable)", member)
             try:
-                await member.ban(reason=f"TAG BAN: blocked Discord Server Tag '{member_tag}'", delete_message_days=0)
+                await member.ban(reason=f"TAG BAN: blocked Discord Server Tag '{member_tag}'")
+            except (discord.Forbidden, discord.HTTPException) as exc:
+                log.warning("TAG BAN failed for %s in %s: %s; continuing normal join security", member, guild.name, exc)
+            else:
                 join_id = await run(db.add_join, guild.id, member.id, str(member),
                                     member.display_avatar.url if member.display_avatar else "",
                                     _naive_utc(member.created_at), f"Auto-banned: blocked Server Tag {member_tag}", "banned")
@@ -1050,9 +1053,7 @@ async def on_member_join(member: discord.Member):
                 embed.add_field(name="Matched tag", value=f"{member_tag}", inline=True)
                 embed.add_field(name="Server", value=guild.name, inline=True)
                 await notify(guild, embed)
-            except (discord.Forbidden, discord.HTTPException) as exc:
-                log.warning("TAG BAN failed for %s in %s: %s", member, guild.name, exc)
-            return
+                return
 
     flags = risk_flags(member)
     created = _naive_utc(member.created_at)
