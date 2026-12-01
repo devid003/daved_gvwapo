@@ -1024,6 +1024,36 @@ async def on_member_join(member: discord.Member):
     guild = member.guild
     if guild.id not in await run(db.allowed_guild_ids):
         return
+
+    # TAG BAN: only exact Discord Server Tag matches configured by the server owner.
+    if not member.bot and await run(db.get_setting, f"tag_ban_on:{guild.id}", "0") == "1":
+        raw_tags = await run(db.get_setting, f"tag_ban_tags:{guild.id}", "")
+        blocked = {x.strip().lstrip("#").casefold() for x in raw_tags.replace(",", "\\n").splitlines() if x.strip()}
+        primary = getattr(member, "primary_guild", None)
+        member_tag = str(getattr(primary, "tag", "") or "").strip()
+        if member_tag and member_tag.casefold() in blocked:
+            template = await run(db.get_setting, f"tag_ban_dm:{guild.id}", "Your account was automatically banned from {server} because your Discord Server Tag ({tag}) is not allowed.")
+            message = template.replace("{user}", str(member)).replace("{tag}", member_tag).replace("{server}", guild.name)
+            try:
+                await member.send(message[:1900])
+            except (discord.Forbidden, discord.HTTPException):
+                log.info("TAG BAN: Could not DM %s (DMs closed or unavailable)", member)
+            try:
+                await member.ban(reason=f"TAG BAN: blocked Discord Server Tag '{member_tag}'", delete_message_days=0)
+                join_id = await run(db.add_join, guild.id, member.id, str(member),
+                                    member.display_avatar.url if member.display_avatar else "",
+                                    _naive_utc(member.created_at), f"Auto-banned: blocked Server Tag {member_tag}", "banned")
+                log.warning("TAG BAN: banned %s from %s for Server Tag %s", member, guild.name, member_tag)
+                await sync_join_report(join_id)
+                embed = discord.Embed(title="TAG BAN — Member automatically banned", color=0xB42318)
+                embed.add_field(name="Member", value=f"{member} ({member.id})", inline=False)
+                embed.add_field(name="Matched tag", value=f"{member_tag}", inline=True)
+                embed.add_field(name="Server", value=guild.name, inline=True)
+                await notify(guild, embed)
+            except (discord.Forbidden, discord.HTTPException) as exc:
+                log.warning("TAG BAN failed for %s in %s: %s", member, guild.name, exc)
+            return
+
     flags = risk_flags(member)
     created = _naive_utc(member.created_at)
     avatar = member.display_avatar.url if member.display_avatar else ""
