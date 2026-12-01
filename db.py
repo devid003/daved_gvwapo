@@ -1892,7 +1892,7 @@ def set_setting(key: str, value) -> None:
 
 # ---------- dashboard ----------
 
-def record_invite_use(guild_id: int, inviter_id: int, inviter_name: str, invite_code: str = "") -> None:
+def record_invite_use(guild_id: int, inviter_id: int, inviter_name: str, invite_code: str = "", amount: int = 1) -> None:
     with Session.begin() as s:
         row = s.scalar(select(InviteStat).where(
             InviteStat.guild_id == guild_id, InviteStat.inviter_id == inviter_id
@@ -1903,7 +1903,7 @@ def record_invite_use(guild_id: int, inviter_id: int, inviter_name: str, invite_
             s.add(row)
         row.inviter_name = (inviter_name or str(inviter_id))[:200]
         row.invite_code = (invite_code or "")[:32]
-        row.total = int(row.total or 0) + 1
+        row.total = int(row.total or 0) + max(1, int(amount))
         row.updated_at = utcnow()
 
 
