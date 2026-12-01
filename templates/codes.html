@@ -60,6 +60,21 @@
 </section>
 
 <section class="panel">
+  <div class="panel-head"><div><h2>Redeem Logcat destination</h2><p>Choose where successful redeem notifications are posted. The same events are also saved in the website Logcat.</p></div><a class="btn" href="/redeem-logcat?guild_id={{ gid }}">Open Web Logcat</a></div>
+  <div class="panel-body">
+    <form method="post" action="/codes/log/save" style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:end">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="guild_id" value="{{ gid }}">
+      <label class="field" style="margin:0">Discord channel ID
+        <input type="text" name="channel" value="{{ redeem_log_ch }}" placeholder="Paste the channel ID" inputmode="numeric">
+      </label>
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="enabled" value="1" {{ "checked" if redeem_log_on else "" }}> Enable Discord Logcat</label>
+      <div style="grid-column:1/-1;display:flex;justify-content:flex-end"><button class="btn primary">Save Logcat settings</button></div>
+    </form>
+    <p class="muted small" style="margin:12px 0 0">The bot needs View Channel, Send Messages, and Embed Links permission. Turn off the checkbox to keep logs on the website only.</p>
+  </div>
+</section>
+
+<section class="panel">
   <div class="panel-head"><div><h2>Codes &amp; redeem history</h2><p>Unused codes can still be handed out. Used codes show who redeemed them, with their ID and the time.</p></div><span class="badge">{{ counts.total }}</span></div>
   <div class="panel-body">
     {% if codes %}
