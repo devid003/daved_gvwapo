@@ -1028,7 +1028,7 @@ async def on_member_join(member: discord.Member):
     # TAG BAN: only exact Discord Server Tag matches configured by the server owner.
     if not member.bot and await run(db.get_setting, f"tag_ban_on:{guild.id}", "0") == "1":
         raw_tags = await run(db.get_setting, f"tag_ban_tags:{guild.id}", "")
-        blocked = {x.strip().lstrip("#").casefold() for x in raw_tags.replace(",", "\\n").splitlines() if x.strip()}
+        blocked = {x.strip().lstrip("#").casefold() for x in raw_tags.replace(",", "\n").splitlines() if x.strip()}
         primary = getattr(member, "primary_guild", None)
         member_tag = str(getattr(primary, "tag", "") or "").strip()
         if member_tag and member_tag.casefold() in blocked:
