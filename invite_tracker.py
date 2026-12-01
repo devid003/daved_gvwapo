@@ -12,6 +12,7 @@ from discord_bot import bot
 log = logging.getLogger("invite_tracker")
 run = asyncio.to_thread
 _invite_cache: dict[int, dict[str, tuple[int, int]]] = {}
+_guild_locks: dict[int, asyncio.Lock] = {}
 
 
 async def _fetch_invites(guild: discord.Guild):
@@ -52,25 +53,27 @@ async def on_invite_delete(invite: discord.Invite):
 
 async def on_member_join(member: discord.Member):
     guild = member.guild
-    previous = _invite_cache.get(guild.id)
-    current = await _fetch_invites(guild)
-    if current is None:
-        return
-    _invite_cache[guild.id] = current
-    if previous is None:
-        return
-    used = []
-    for code, (uses, inviter_id) in current.items():
-        old_uses = previous.get(code, (0, inviter_id))[0]
-        if uses > old_uses:
-            used.append((uses - old_uses, code, inviter_id))
-    for amount, code, inviter_id in used:
-        inviter = guild.get_member(inviter_id)
-        inviter_name = str(inviter) if inviter else str(inviter_id)
-        try:
-            await run(db.record_invite_use, guild.id, inviter_id, inviter_name, code, amount)
-        except Exception:
-            log.exception("Could not save invite attribution for guild %s", guild.id)
+    lock = _guild_locks.setdefault(guild.id, asyncio.Lock())
+    async with lock:
+        previous = _invite_cache.get(guild.id)
+        current = await _fetch_invites(guild)
+        if current is None:
+            return
+        _invite_cache[guild.id] = current
+        if previous is None:
+            return
+        used = []
+        for code, (uses, inviter_id) in current.items():
+            old_uses = previous.get(code, (0, inviter_id))[0]
+            if uses > old_uses:
+                used.append((uses - old_uses, code, inviter_id))
+        for amount, code, inviter_id in used:
+            inviter = guild.get_member(inviter_id)
+            inviter_name = str(inviter) if inviter else str(inviter_id)
+            try:
+                await run(db.record_invite_use, guild.id, inviter_id, inviter_name, code, amount)
+            except Exception:
+                log.exception("Could not save invite attribution for guild %s", guild.id)
 
 
 async def _post_leaderboard(guild: discord.Guild, channel_id: int):
