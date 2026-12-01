@@ -64,15 +64,13 @@ async def on_member_join(member: discord.Member):
         old_uses = previous.get(code, (0, inviter_id))[0]
         if uses > old_uses:
             used.append((uses - old_uses, code, inviter_id))
-    if not used:
-        return
-    _delta, code, inviter_id = max(used, key=lambda item: item[0])
-    inviter = guild.get_member(inviter_id)
-    inviter_name = str(inviter) if inviter else str(inviter_id)
-    try:
-        await run(db.record_invite_use, guild.id, inviter_id, inviter_name, code)
-    except Exception:
-        log.exception("Could not save invite attribution for guild %s", guild.id)
+    for amount, code, inviter_id in used:
+        inviter = guild.get_member(inviter_id)
+        inviter_name = str(inviter) if inviter else str(inviter_id)
+        try:
+            await run(db.record_invite_use, guild.id, inviter_id, inviter_name, code, amount)
+        except Exception:
+            log.exception("Could not save invite attribution for guild %s", guild.id)
 
 
 async def _post_leaderboard(guild: discord.Guild, channel_id: int):
