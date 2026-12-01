@@ -73,7 +73,13 @@
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="guild_id" value="{{ s.id }}">
       <div class="row"><b>{{ s.name }}</b><span class="badge {{ 'live' if s.tag_ban_on else 'off' }}">{{ 'Auto Ban ON' if s.tag_ban_on else 'Auto Ban OFF' }}</span></div>
-      <label class="vp-chk"><input type="checkbox" name="on" value="1"{{ ' checked' if s.tag_ban_on }}> Enable automatic tag ban</label>
+      <label class="vp-chk"><input type="checkbox" name="on" value="1"{{ ' checked' if s.tag_ban_on }}> Enable automatic tag enforcement</label>
+      <label class="field">Action when tag matches
+        <select name="action" style="width:100%;max-width:320px">
+          <option value="kick"{{ ' selected' if s.tag_ban_action == 'kick' }}>Kick member from server</option>
+          <option value="ban"{{ ' selected' if s.tag_ban_action == 'ban' }}>Ban member from server</option>
+        </select>
+      </label>
       <label class="field">Blocked Server Tags <span class="muted small">(one per line or comma-separated; e.g. PLA)</span>
         <textarea name="tags" rows="3" maxlength="2000" placeholder="PLA&#10;ANOTHER TAG" style="width:100%;max-width:680px">{{ s.tag_ban_tags }}</textarea>
       </label>
