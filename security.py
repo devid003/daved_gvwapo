@@ -286,6 +286,9 @@ def redeem_access_code_sync(code: str, uid: int, name: str, guild_id: int):
     reg, _ = db.register_user(guild_id, uid, name)
     db.set_registration_status(reg.id, "approved")
     db.set_access_code_number(ch, reg.number)
+    suffix = norm[-4:] if len(norm) >= 4 else "****"
+    masked_code = f"SYND-****-****-{suffix}"
+    db.add_redeem_log(guild_id, uid, name, masked_code, reg.number)
     tag = f"ID{reg.number:04d}"
     return (True, f"Unlocked! You're **{name} {tag}**. Tap **Get prompt access** for the prompt panel, "
                   "or **Open tutorials** to watch on the website.", reg.number)
