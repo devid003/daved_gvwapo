@@ -288,7 +288,10 @@ def redeem_access_code_sync(code: str, uid: int, name: str, guild_id: int):
     db.set_access_code_number(ch, reg.number)
     suffix = norm[-4:] if len(norm) >= 4 else "****"
     masked_code = f"SYND-****-****-{suffix}"
-    db.add_redeem_log(guild_id, uid, name, masked_code, reg.number)
+    try:
+        db.add_redeem_log(guild_id, uid, name, masked_code, reg.number)
+    except Exception:
+        log.exception("Could not save successful redeem Logcat for user %s", uid)
     tag = f"ID{reg.number:04d}"
     return (True, f"Unlocked! You're **{name} {tag}**. Tap **Get prompt access** for the prompt panel, "
                   "or **Open tutorials** to watch on the website.", reg.number)
