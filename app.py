@@ -5893,7 +5893,7 @@ async def _whop_campaign_monitor():
                         display_name = str(member.display_name or member.name).strip()
                         display_name = re.sub(r"(?:\s+ID\d{4})+$", "", display_name, flags=re.IGNORECASE).strip()
                         roster.append(f"• {display_name} ID{sequential_id:04d} — ID #{sequential_id}")
-                    roster_text = "\\n".join(roster[:35]) if roster else "No active redeemed members found."
+                    roster_text = "\n".join(roster[:35]) if roster else "No active redeemed members found."
                 except Exception:
                     log.exception("Active redeemed-ID roster generation failed")
                     roster_text = "Roster lookup failed; see service logs."
@@ -5921,9 +5921,9 @@ async def _whop_campaign_monitor():
                         org_name = (item.get("organization") or {}).get("name") or "Unknown brand"
                         title = str(item.get("title") or "Untitled campaign")[:180]
                         item_link = str(item.get("link") or "https://contentrewards.com/")
-                        lines.append(f"• **{title}** — {org_name}\\n  [View campaign]({item_link})")
-                    snapshot = discord.Embed(title="📣 WHOP ACTIVE CAMPAIGNS", description="\\n".join(lines)[:4000], color=0x5865F2, timestamp=now_report)
-                    snapshot.set_footer(text=f"Syndicate Campaign Monitor • Active listings: {len(active)} • Refresh every {report_interval // 3600}h")
+                        lines.append(f"• **{title}** — {org_name}\n[View campaign]({item_link})")
+                    snapshot = discord.Embed(title="📣 WHOP ACTIVE CAMPAIGNS", description="\n".join(lines)[:4000], color=0x5865F2, timestamp=now_report)
+                    snapshot.set_footer(text=f"Syndicate Campaign Monitor • Showing {len(latest)} of {len(active)} active listings • Refresh every {report_interval // 3600}h")
                     campaign_dest_id = str((await run(db.get_setting, "whop_campaign_report_channel_id", "")) or "").strip()
                     campaign_report_channel = discord_bot.bot.get_channel(int(campaign_dest_id)) if campaign_dest_id.isdigit() else None
                     if campaign_report_channel is None and campaign_dest_id.isdigit():
