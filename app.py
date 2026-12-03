@@ -2535,39 +2535,6 @@ async def member_trace_page(request):
 
 
 
-async def location_share_page(request):
-    if not member_authed(request):
-        return redirect("/members/login")
-    csrf = csrf_token(request)
-    username = str(request.session.get("member", ""))
-    page = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Share location</title><body style="margin:0;background:#0b0e14;color:#eef1f6;font:16px system-ui;padding:24px"><main style="max-width:620px;margin:8vh auto;background:#151d2b;padding:28px;border-radius:16px;border:1px solid #34415f"><h1>Optional one-time location sharing</h1><p>Your location is NOT collected automatically. If you choose to continue, your browser will ask for GPS permission and the website will send one current latitude/longitude point, accuracy estimate, linked Discord ID and timestamp to the server administrator for security review.</p><p>This is a one-time share, not live tracking. You can decline the browser prompt and nothing is sent.</p><label><input id="consent" type="checkbox"> I understand and voluntarily consent to share my current location once with the site administrator.</label><p><button id="share" style="padding:12px 18px;margin-top:16px">Share current location once</button> <a href="/watch" style="color:#aab4ff">Back</a></p><p id="status" aria-live="polite"></p><input type="hidden" id="csrf" value="CSRF_TOKEN"></main><script>
-const b=document.getElementById('share'),s=document.getElementById('status');b.onclick=()=>{if(!document.getElementById('consent').checked){s.textContent='Please check the consent box first.';return;}if(!navigator.geolocation){s.textContent='This browser does not support GPS location.';return;}b.disabled=true;s.textContent='Waiting for your browser permission…';navigator.geolocation.getCurrentPosition(async p=>{try{const f=new URLSearchParams({csrf:document.getElementById('csrf').value,latitude:String(p.coords.latitude),longitude:String(p.coords.longitude),accuracy:String(p.coords.accuracy)});const r=await fetch('/watch/location-share',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:f,credentials:'same-origin'});const d=await r.json();s.textContent=d.message|| (d.ok?'Location shared once.':'Unable to save.');}catch(e){s.textContent='Could not submit location. Please try again.';}finally{b.disabled=false;}},e=>{s.textContent=e.code===1?'Permission denied; no location was sent.':'Location unavailable; no location was sent.';b.disabled=false;},{enableHighAccuracy:true,timeout:15000,maximumAge:0});};
-</script></body></html>"""
-    page = page.replace("CSRF_TOKEN", html_escape(csrf))
-    return HTMLResponse(page, headers={"Cache-Control":"no-store"})
-
-
-async def location_share_submit(request):
-    if not member_authed(request):
-        return JSONResponse({"ok":False,"message":"Please sign in first."},status_code=401)
-    form, resp = await public_post(request)
-    if resp:
-        return JSONResponse({"ok":False,"message":"Session expired. Reload and try again."},status_code=400)
-    try:
-        lat=float(form.get("latitude")); lon=float(form.get("longitude")); accuracy=float(form.get("accuracy",0))
-    except (TypeError,ValueError):
-        return JSONResponse({"ok":False,"message":"Invalid coordinates."},status_code=400)
-    if not (-90<=lat<=90 and -180<=lon<=180 and 0<=accuracy<=100000):
-        return JSONResponse({"ok":False,"message":"Coordinates or accuracy outside valid range."},status_code=400)
-    username=str(request.session.get("member",""))
-    user=await run(db.get_web_user,username)
-    if user is None or not user.active or not user.discord_user_id:
-        return JSONResponse({"ok":False,"message":"No active Discord-linked account found."},status_code=403)
-    await run(db.save_consent_location,int(user.discord_user_id),username,lat,lon,accuracy)
-    log.info("One-time GPS location shared with explicit browser consent by linked Discord user %s",user.discord_user_id)
-    return JSONResponse({"ok":True,"message":"Location shared once. Thank you; no ongoing tracking is active."},headers={"Cache-Control":"no-store"})
-
-
 async def members_page(request):
     if not authed(request):
         return redirect("/login")
@@ -6013,8 +5980,6 @@ app = Starlette(
         Route("/videos/imagine", imagine_settings_save, methods=["POST"]),
         Route("/videos/chat", chat_settings_save, methods=["POST"]),
         Route("/watch/ping", watch_ping_1dev, methods=["POST"]),
-        Route("/watch/location-share", location_share_page, methods=["GET"]),
-        Route("/watch/location-share", location_share_submit, methods=["POST"]),
         Route("/viewers", viewers_page),
         Route("/denied", denied_page),
         Route("/banned", banned_page),
