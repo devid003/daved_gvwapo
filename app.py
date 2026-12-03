@@ -5678,13 +5678,28 @@ async def _whop_campaign_monitor():
                     budget_text = f"${remaining:,.0f} remaining" if isinstance(remaining,(int,float)) else "Budget not provided"
                     platforms = ", ".join(str(p).upper() for p in campaign.get("platforms",[])[:8]) or "Not listed"
                     link = str(campaign.get("link") or "https://contentrewards.com/")
-                    embed = discord.Embed(title="🆕 New Whop Campaign", description=f"**[{str(campaign.get('title','Untitled'))[:240]}]({link})**", color=0x5865F2, timestamp=dt.datetime.now(dt.timezone.utc))
-                    embed.add_field(name="Brand", value=str(org.get("name") or "Unknown")[:256], inline=True)
-                    embed.add_field(name="Reward", value=rate_text[:256], inline=True)
-                    embed.add_field(name="Budget", value=budget_text[:256], inline=True)
-                    embed.add_field(name="Platforms", value=platforms[:1024], inline=False)
-                    embed.add_field(name="Campaign", value=link[:1024], inline=False)
-                    embed.set_footer(text="Syndicate • Whop campaign feed (third-party source)")
+                    detected = dt.datetime.now(dt.timezone.utc).strftime("%B %-d, %Y")
+                    reward_display = rate_text
+                    budget_display = f"${remaining:,.0f}" if isinstance(remaining,(int,float)) else "Not provided"
+                    body = (
+                        "━━━━━━━━━━━━━━━━━━━━━━\\n\\n"
+                        f"🎯 **Campaign:** {str(campaign.get('title','Untitled'))[:240]}\\n"
+                        f"🏢 **Brand:** {str(org.get('name') or 'Unknown')[:200]}\\n"
+                        f"💰 **Reward:** {reward_display[:200]}\\n"
+                        f"📊 **Budget Remaining:** {budget_display}\\n"
+                        f"🌐 **Platforms:** {platforms[:500]}\\n"
+                        f"🕒 **Detected:** {detected}\\n\\n"
+                        ":white_check_mark: **locate byd:** David_5522\\n\\n"
+                        f"🔗 [**VIEW CAMPAIGN**]({link})\\n\\n"
+                        "━━━━━━━━━━━━━━━━━━━━━━"
+                    )
+                    embed = discord.Embed(
+                        title="🚨 NEW WHOP CAMPAIGN DETECTED",
+                        description=body,
+                        color=0x5865F2,
+                        timestamp=dt.datetime.now(dt.timezone.utc),
+                    )
+                    embed.set_footer(text="📡 Syndicate Campaign Monitor • Automatic campaign detection enabled.")
                     await channel.send(embed=embed)
                     known.add(str(campaign["id"]))
                 known.update(ids)
