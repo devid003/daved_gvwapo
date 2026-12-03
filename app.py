@@ -612,18 +612,12 @@ async def verifier_page(request):
     data = await run(db.overview)
     servers = data["servers"]
     gid = parse_id(request.query_params.get("guild_id")) or (servers[0].guild_id if servers else 0)
-    pending_rows = await run(db.list_pending_verifications, gid, 200) if gid else []
-    pending = [{"id": p.id, "discord_id": p.discord_id, "discord_name": p.discord_name,
-                "code": p.code, "when": _ago(p.created_at)} for p in pending_rows]
     return templates.TemplateResponse(request=request, name="verify.html", context={
         "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
         "servers": servers, "gid": gid,
         "channel": await run(db.get_setting, f"vrf_channel:{gid}", "") if gid else "",
         "role": await run(db.get_setting, f"vrf_role:{gid}", "") if gid else "",
         "log_channel": await run(db.get_setting, f"vrf_log_channel:{gid}", "") if gid else "",
-        "gateway": await run(db.get_setting, f"vrf_gateway:{gid}", "") if gid else "",
-        "invite": await run(db.get_setting, f"vrf_invite:{gid}", "") if gid else "",
-        "pending": pending,
         "panel_posted": bool(await run(db.get_setting, f"vrf_panel_msg:{gid}", "")) if gid else False,
         "nav_path": "/verify",
     })
@@ -638,19 +632,9 @@ async def verify_save(request):
         ch = str(form.get("channel", "")).strip()
         role = str(form.get("role", "")).strip()
         log_channel = str(form.get("log_channel", "")).strip()
-        gateway = str(form.get("gateway", "")).strip()
-        invite = str(form.get("invite", "")).strip()[:300]
         await run(db.set_setting, f"vrf_channel:{gid}", ch if ch.isdigit() else "")
         await run(db.set_setting, f"vrf_role:{gid}", role if role.isdigit() else "")
         await run(db.set_setting, f"vrf_log_channel:{gid}", log_channel if log_channel.isdigit() else "")
-        await run(db.set_setting, f"vrf_invite:{gid}", invite)
-        old_gateway = await run(db.get_setting, f"vrf_gateway:{gid}", "")
-        await run(db.set_setting, f"vrf_gateway:{gid}", gateway if gateway.isdigit() else "")
-        # reverse map gateway server -> this community, so the join handler can find it (clear a stale one)
-        if old_gateway.isdigit() and old_gateway != gateway:
-            await run(db.set_setting, f"vrf_gatecom:{old_gateway}", "")
-        if gateway.isdigit():
-            await run(db.set_setting, f"vrf_gatecom:{gateway}", str(gid))
         flash(request, "Verification settings saved.")
     return redirect(f"/verify?guild_id={gid}" if gid else "/verify")
 
