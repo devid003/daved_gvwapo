@@ -5705,13 +5705,37 @@ async def _whop_campaign_monitor():
                 log.info("Whop monitor has %d campaigns pending Discord report.", len(fresh))
             fresh.sort(key=lambda x: str(x.get("listed_at") or x.get("created_at") or ""))
             channel = None
+            channel_state = "No channel ID configured" if not channel_id else "Discord gateway not ready"
             if channel_id and discord_bot.bot.is_ready():
-                channel = discord_bot.bot.get_channel(channel_id)
-                if channel is None:
-                    channel = await discord_bot.bot.fetch_channel(channel_id)
-                _WHOP_MONITOR_STATUS.update(channel_ready=bool(channel and hasattr(channel, "send")))
-            elif channel_id:
-                _WHOP_MONITOR_STATUS.update(channel_ready=False)
+                try:
+                    channel = discord_bot.bot.get_channel(channel_id)
+                    if channel is None:
+                        channel = await discord_bot.bot.fetch_channel(channel_id)
+                    if channel is not None and hasattr(channel, "send"):
+                        channel_state = "Resolved"
+                        _WHOP_MONITOR_STATUS.update(channel_ready=True, channel_error="")
+                    else:
+                        channel_state = "Fetched object is not a sendable channel"
+                        _WHOP_MONITOR_STATUS.update(channel_ready=False, channel_error=channel_state)
+                except discord.Forbidden:
+                    channel_state = "Forbidden: bot lacks access to this channel"
+                    _WHOP_MONITOR_STATUS.update(channel_ready=False, channel_error=channel_state)
+                    log.warning("Whop channel resolution forbidden: channel=%s", channel_id)
+                except discord.NotFound:
+                    channel_state = "Not found: wrong channel ID or channel unavailable to bot"
+                    _WHOP_MONITOR_STATUS.update(channel_ready=False, channel_error=channel_state)
+                    log.warning("Whop channel not found: channel=%s", channel_id)
+                except discord.HTTPException as channel_exc:
+                    channel_state = f"Discord API error ({channel_exc.status})"
+                    _WHOP_MONITOR_STATUS.update(channel_ready=False, channel_error=channel_state)
+                    log.warning("Whop channel resolve failed: channel=%s error=%r", channel_id, channel_exc)
+                except Exception as channel_exc:
+                    channel_state = f"{type(channel_exc).__name__}: {str(channel_exc)[:180]}"
+                    _WHOP_MONITOR_STATUS.update(channel_ready=False, channel_error=channel_state)
+                    log.exception("Whop channel resolve failed: channel=%s", channel_id)
+            else:
+                _WHOP_MONITOR_STATUS.update(channel_ready=False, channel_error=channel_state)
+            _WHOP_MONITOR_STATUS.update(channel_state=channel_state)
             # Send a one-time current-campaign snapshot after startup, even when
             # every item is already in delivery history. This satisfies "report now".
             if channel is not None and active and not snapshot_sent:
