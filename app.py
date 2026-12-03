@@ -5651,9 +5651,11 @@ async def whop_alerts_save(request):
 
 
 async def _whop_campaign_monitor():
-    # Wait until the Discord client is authenticated before resolving/sending to channels.
+    # Wait until Discord is connected before polling or sending alerts.
+    log.info("Whop campaign monitor task started; waiting for Discord gateway readiness.")
     if discord_bot.TOKEN:
         await discord_bot.bot.wait_until_ready()
+    log.info("Whop campaign monitor: Discord ready=%s", discord_bot.bot.is_ready())
     # Read dashboard configuration dynamically so saving a channel starts alerts
     # without requiring an environment variable or restarting the service.
     poll_seconds = max(180, int(os.getenv("WHOP_ALERT_POLL_SECONDS", "300")))
@@ -5677,6 +5679,8 @@ async def _whop_campaign_monitor():
             if not channel_raw:
                 channel_raw = os.getenv("WHOP_ALERT_CHANNEL_ID", "").strip()
             channel_id = int(channel_raw) if channel_raw.isdigit() else 0
+            if not channel_id:
+                log.warning("Whop monitor has no destination channel (dashboard setting and WHOP_ALERT_CHANNEL_ID are empty).")
             def fetch_feed():
                 req = urllib.request.Request(WHOP_CAMPAIGN_FEED, headers={"User-Agent":"SyndicateWhopCampaignMonitor/1.0","Accept":"application/json"})
                 with urllib.request.urlopen(req, timeout=20) as resp:
@@ -5685,9 +5689,12 @@ async def _whop_campaign_monitor():
             campaigns = payload.get("results", []) if isinstance(payload, dict) else []
             if not isinstance(campaigns, list):
                 raise ValueError("Unexpected campaign feed shape")
-            active = [x for x in campaigns if isinstance(x, dict) and x.get("id") and x.get("status","active") == "active"]
+            active = [x for x in campaigns if isinstance(x, dict) and x.get("id") and str(x.get("status","active")).lower() == "active"]
+            log.info("Whop feed poll succeeded: returned=%d active=%d channel_configured=%s", len(campaigns), len(active), bool(channel_id))
             ids = {str(x["id"]) for x in active}
             fresh = [x for x in active if str(x["id"]) not in known]
+            if fresh:
+                log.info("Whop monitor has %d campaigns pending Discord report.", len(fresh))
             fresh.sort(key=lambda x: str(x.get("listed_at") or x.get("created_at") or ""))
             channel = None
             if fresh and channel_id:
@@ -5729,6 +5736,7 @@ async def _whop_campaign_monitor():
                     )
                     embed.set_footer(text="📡 Syndicate Campaign Monitor • Automatic campaign detection enabled.")
                     await channel.send(embed=embed)
+                    log.info("Whop campaign notification sent: id=%s title=%r channel=%s", campaign.get("id"), str(campaign.get("title") or "")[:100], channel_id)
                     # Keep a dashboard-visible persistent campaign history (newest first).
                     history_raw = await run(db.get_setting, "whop_campaign_history", "[]")
                     try:
