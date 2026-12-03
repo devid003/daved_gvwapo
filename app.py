@@ -5613,6 +5613,74 @@ async def member_delete(request):
     return redirect("/videos")
 
 
+
+
+# Whop Content Rewards campaign monitor (public listing feed; no account credentials required).
+WHOP_CAMPAIGN_FEED = "https://whop-scraper.omkar.cloud/whop/campaigns/list?sort=newest&page=1"
+
+async def _whop_campaign_monitor():
+    channel_raw = os.getenv("WHOP_ALERT_CHANNEL_ID", "").strip()
+    if not channel_raw.isdigit():
+        log.info("Whop campaign alerts disabled: set WHOP_ALERT_CHANNEL_ID to a Discord text-channel ID.")
+        return
+    channel_id = int(channel_raw)
+    poll_seconds = max(180, int(os.getenv("WHOP_ALERT_POLL_SECONDS", "300")))
+    import urllib.request
+    first_pass = await run(db.get_setting, "whop_campaign_ids", "")
+    known = set(x for x in first_pass.split(",") if x)
+    initialized = bool(first_pass)
+    while True:
+        try:
+            def fetch_feed():
+                req = urllib.request.Request(WHOP_CAMPAIGN_FEED, headers={"User-Agent":"SyndicateWhopCampaignMonitor/1.0","Accept":"application/json"})
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    return json.loads(resp.read(2_000_000).decode("utf-8"))
+            payload = await run(fetch_feed)
+            campaigns = payload.get("results", []) if isinstance(payload, dict) else []
+            if not isinstance(campaigns, list):
+                raise ValueError("Unexpected campaign feed shape")
+            active = [x for x in campaigns if isinstance(x, dict) and x.get("id") and x.get("status","active") == "active"]
+            ids = {str(x["id"]) for x in active}
+            if not initialized:
+                known.update(ids)
+                initialized = True
+                log.info("Whop monitor initialized with %d existing campaigns; no historic alerts sent.", len(ids))
+            else:
+                fresh = [x for x in active if str(x["id"]) not in known]
+                fresh.sort(key=lambda x: str(x.get("listed_at") or x.get("created_at") or ""))
+                channel = discord_bot.bot.get_channel(channel_id)
+                if channel is None:
+                    channel = await discord_bot.bot.fetch_channel(channel_id)
+                for campaign in fresh[:30]:
+                    reward = campaign.get("reward") or {}
+                    budget = campaign.get("budget") or {}
+                    org = campaign.get("organization") or {}
+                    rate = reward.get("primary_rate_per_1k_views_usd")
+                    rate_text = f"${rate:g} / 1K views" if isinstance(rate,(int,float)) else str(campaign.get("payout_type","Not specified")).upper()
+                    remaining = budget.get("remaining_usd")
+                    budget_text = f"${remaining:,.0f} remaining" if isinstance(remaining,(int,float)) else "Budget not provided"
+                    platforms = ", ".join(str(p).upper() for p in campaign.get("platforms",[])[:8]) or "Not listed"
+                    link = str(campaign.get("link") or "https://contentrewards.com/")
+                    embed = discord.Embed(title="🆕 New Whop Campaign", description=f"**[{str(campaign.get('title','Untitled'))[:240]}]({link})**", color=0x5865F2, timestamp=dt.datetime.now(dt.timezone.utc))
+                    embed.add_field(name="Brand", value=str(org.get("name") or "Unknown")[:256], inline=True)
+                    embed.add_field(name="Reward", value=rate_text[:256], inline=True)
+                    embed.add_field(name="Budget", value=budget_text[:256], inline=True)
+                    embed.add_field(name="Platforms", value=platforms[:1024], inline=False)
+                    embed.add_field(name="Campaign", value=link[:1024], inline=False)
+                    embed.set_footer(text="Syndicate • Whop campaign feed (third-party source)")
+                    await channel.send(embed=embed)
+                    known.add(str(campaign["id"]))
+                known.update(ids)
+            # Keep a bounded persistent dedupe set across restarts/deploys.
+            known = set(list(known)[-2500:])
+            await run(db.set_setting, "whop_campaign_ids", ",".join(known))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.warning("Whop campaign monitor cycle failed: %s", exc)
+        await asyncio.sleep(poll_seconds)
+
+
 async def health(request):
     return PlainTextResponse("ok")
 
@@ -5636,6 +5704,7 @@ async def lifespan(app):
     # RUN_DISCORD_BOT=false when the bot is hosted by the separate worker.
     run_discord_bot = os.getenv("RUN_DISCORD_BOT", "true").strip().lower() not in ("0", "false", "no", "off")
     task = None
+    whop_task = asyncio.create_task(_whop_campaign_monitor())
     if run_discord_bot and discord_bot.TOKEN:
         task = asyncio.create_task(discord_bot.start_with_backoff(discord_bot.TOKEN))
         task.add_done_callback(lambda t: t.cancelled() or (t.exception() and log.error("Bot stopped: %r", t.exception())))
@@ -5644,6 +5713,11 @@ async def lifespan(app):
     else:
         log.error("DISCORD_TOKEN is not set. The dashboard works but the bot is offline.")
     yield
+    whop_task.cancel()
+    try:
+        await whop_task
+    except asyncio.CancelledError:
+        pass
     if task is not None:
         try:
             await asyncio.wait_for(botstatus.post_offline(), timeout=8)
