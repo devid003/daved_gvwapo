@@ -2623,19 +2623,24 @@ async def member_ban(request):
     if guild is None:
         flash(request, "Bot is not connected to that server.")
         return redirect(f"/member?u={uid}&g={gid}")
+    # Isolate Discord's action from database/audit persistence so the dashboard
+    # can report which phase failed instead of surfacing a generic 500.
     try:
         await guild.ban(discord.Object(id=uid), reason=("Dashboard ban: " + (reason or "No reason provided"))[:512], delete_message_seconds=0)
-        await run(db.set_discord_member_banned, gid, uid, True)
-        flash(request, f"Discord user {uid} banned; linked website access revoked.")
     except discord.Forbidden:
-        flash(request, "Ban failed: bot needs Ban Members permission and sufficient role hierarchy.")
+        flash(request, "Ban failed: Discord denied the action. Check Ban Members permission and role hierarchy.")
+        return redirect(f"/member?u={uid}&g={gid}")
     except discord.HTTPException as exc:
         log.exception("Discord dashboard ban HTTP failure guild=%s user=%s status=%s", gid, uid, exc.status)
-        flash(request, f"Discord ban failed (HTTP {exc.status}); no success recorded.")
+        flash(request, f"Discord ban failed (HTTP {exc.status}).")
+        return redirect(f"/member?u={uid}&g={gid}")
+    try:
+        await run(db.set_discord_member_banned, gid, uid, True)
     except Exception:
-        # Discord may already have accepted the ban before local audit persistence failed.
-        log.exception("Dashboard ban processing failed guild=%s user=%s", gid, uid)
-        flash(request, "Ban request encountered an internal error. Check Render logs and Discord's ban list before retrying.")
+        log.exception("Discord ban succeeded but local status persistence failed guild=%s user=%s", gid, uid)
+        flash(request, f"Discord ban succeeded for {uid}, but local access-revocation record failed. Check database logs.")
+        return redirect(f"/member?u={uid}&g={gid}")
+    flash(request, f"Discord user {uid} banned; linked website access revoked.")
     return redirect(f"/member?u={uid}&g={gid}")
 
 
