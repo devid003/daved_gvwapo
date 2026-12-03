@@ -350,7 +350,8 @@ async def index(request):
         "prompts_total": await run(db.prompt_use_total),
         "ticket_config": ticket_config,
         "ticket_counts": ticket_counts,
-        "maintenance": await run(db.get_setting, "site_maintenance", "0") == "1",\n        "whop_alert_channel": (await run(db.get_setting, "whop_alert_channel_id", "")) or os.getenv("WHOP_ALERT_CHANNEL_ID", ""),
+        "maintenance": await run(db.get_setting, "site_maintenance", "0") == "1",
+        "whop_alert_channel": (await run(db.get_setting, "whop_alert_channel_id", "")) or os.getenv("WHOP_ALERT_CHANNEL_ID", ""),
     }
     return templates.TemplateResponse(request=request, name="index.html", context=ctx)
 
