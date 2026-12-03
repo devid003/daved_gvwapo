@@ -5662,10 +5662,12 @@ async def _whop_campaign_monitor():
             else:
                 fresh = [x for x in active if str(x["id"]) not in known]
                 fresh.sort(key=lambda x: str(x.get("listed_at") or x.get("created_at") or ""))
-                channel = discord_bot.bot.get_channel(channel_id)
-                if channel is None:
-                    channel = await discord_bot.bot.fetch_channel(channel_id)
-                for campaign in fresh[:30]:
+                channel = None
+                if fresh and channel_id:
+                    channel = discord_bot.bot.get_channel(channel_id)
+                    if channel is None:
+                        channel = await discord_bot.bot.fetch_channel(channel_id)
+                for campaign in (fresh[:30] if channel is not None else []):
                     reward = campaign.get("reward") or {}
                     budget = campaign.get("budget") or {}
                     org = campaign.get("organization") or {}
