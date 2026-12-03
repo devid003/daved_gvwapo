@@ -369,7 +369,7 @@ async def whop_campaigns_page(request):
     channel = (await run(db.get_setting, "whop_alert_channel_id", "")) or os.getenv("WHOP_ALERT_CHANNEL_ID", "")
     return templates.TemplateResponse(request=request, name="whop.html", context={
         "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
-        "whop_alert_channel": channel, "whop_campaign_history": history,
+        "whop_alert_channel": channel, "share_link_log_channel": (await run(db.get_setting, "share_link_log_channel_id", "")) or "", "whop_active_report_interval_hours": max(1, int((await run(db.get_setting, "whop_active_report_interval_seconds", "21600")) or "21600") // 3600), "whop_campaign_history": history,
         "whop_monitor_status": {**_WHOP_MONITOR_STATUS, "last_attempt_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_attempt"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_attempt") else "Never"), "last_poll_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_poll"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_poll") else "Never"), "last_success_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_success"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_success") else "Never")}, "whop_monitor_poll_seconds": max(180, int(os.getenv("WHOP_ALERT_POLL_SECONDS", "300"))),
         "nav_path": "/whop-campaigns",
     })
@@ -5631,11 +5631,25 @@ async def whop_alerts_save(request):
     if resp:
         return resp
     channel = str(form.get("channel_id", "")).strip()
+    link_log_channel = str(form.get("link_log_channel_id", "")).strip()
+    interval_hours_raw = str(form.get("active_report_interval_hours", "6")).strip()
     if channel and not (channel.isdigit() and 15 <= len(channel) <= 20):
-        flash(request, "Invalid Discord channel ID.")
+        flash(request, "Invalid Whop alert channel ID.")
+        return redirect("/whop-campaigns")
+    if link_log_channel and not (link_log_channel.isdigit() and 15 <= len(link_log_channel) <= 20):
+        flash(request, "Invalid link-log channel ID.")
+        return redirect("/whop-campaigns")
+    try:
+        interval_hours = int(interval_hours_raw)
+        if interval_hours not in (1, 3, 6, 12, 24):
+            raise ValueError
+    except ValueError:
+        flash(request, "Choose a report interval from 1, 3, 6, 12, or 24 hours.")
         return redirect("/whop-campaigns")
     await run(db.set_setting, "whop_alert_channel_id", channel)
-    flash(request, "Whop campaign alert channel saved." if channel else "Whop campaign alerts disabled.")
+    await run(db.set_setting, "share_link_log_channel_id", link_log_channel)
+    await run(db.set_setting, "whop_active_report_interval_seconds", str(interval_hours * 3600))
+    flash(request, "Whop and link audit dashboard settings saved.")
     return redirect("/whop-campaigns")
 
 
@@ -5663,7 +5677,7 @@ async def _whop_campaign_monitor():
     await run(db.set_setting, "whop_campaign_ids", ",".join(known))
     initialized = True
     last_active_report = 0.0
-    report_interval = max(3600, int(os.getenv("WHOP_ACTIVE_REPORT_INTERVAL_SECONDS", "21600")))
+    report_interval = max(3600, int(await run(db.get_setting, "whop_active_report_interval_seconds", "21600") or "21600"))
     log.info("Whop monitor initialized with %d previously delivered campaign IDs.", len(known))
     while True:
         try:
