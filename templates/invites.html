@@ -30,6 +30,7 @@
       <div class="panel-head"><div><h2>Invite Sync Diagnostics</h2><p>Refresh invite-use baseline and inspect the bot's invite API access.</p></div><span class="badge {{ 'live' if diagnostic.api_ok else 'off' }}">{{ 'API reachable' if diagnostic.api_ok else 'Needs sync / check' }}</span></div>
       <div class="panel-body">
         <p>{{ diagnostic.message }}</p>
+        <p class="muted small">Last invite API sync: <b>{{ diagnostic_last_sync }}</b> · Invites snapshot: <b>{{ diagnostic.invite_count if diagnostic.invite_count is defined else '—' }}</b></p>
         <div class="row" style="gap:10px;flex-wrap:wrap">
           <span class="badge {{ 'live' if diagnostic.manage_guild else 'off' }}">Manage Server: {{ 'Granted' if diagnostic.manage_guild else 'Missing' }}</span>
           <span class="badge {{ 'live' if diagnostic.invites_intent else 'off' }}">Guild Invites Intent: {{ 'Enabled' if diagnostic.invites_intent else 'Disabled' }}</span>
