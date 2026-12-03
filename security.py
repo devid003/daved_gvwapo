@@ -946,6 +946,7 @@ async def decide(join_id: int, action: str, reason: str = "", dm: bool = False) 
             return "Discord did not answer. Try again in a moment."
     name = req.username or str(req.user_id)
     await run(_clear_code_sync, join_id)
+    discord_ban_succeeded = False
 
     try:
         if action == "approve":
@@ -998,10 +999,13 @@ async def decide(join_id: int, action: str, reason: str = "", dm: bool = False) 
                 sent = await send_denied(guild, member, reason, banned=True)   # before: banned people can't get DMs
             audit = "Join gate: banned in panel" + (": " + " ".join(reason.split()) if reason else "")
             await guild.ban(discord.Object(id=req.user_id), reason=audit[:500], delete_message_seconds=0)
-            await run(db.set_setting, _held_key(guild.id, req.user_id), "")
+            discord_ban_succeeded = True
+            # Persist the decision immediately after Discord confirms the ban. Later
+            # report/notification failures must not leave the request looking pending.
             await run(db.set_join_status, join_id, "banned")
             if reason or sent:
                 await run(db.save_deny_reason, join_id, reason, sent)
+            await run(db.set_setting, _held_key(guild.id, req.user_id), "")
             for e in _reason_embeds(f"\u26d4 **{name}** was banned.", reason):
                 await notify(guild, e)
             await post_decision_report(guild, "ban", req, reason, sent)
@@ -1014,7 +1018,13 @@ async def decide(join_id: int, action: str, reason: str = "", dm: bool = False) 
     except discord.Forbidden:
         return NO_PERMISSION
     except discord.HTTPException as e:
+        log.warning("Discord decision HTTP error join_id=%s action=%s status=%s", join_id, action, e.status)
         return f"Discord error: {e.status}. Try again."
+    except Exception:
+        log.exception("Unhandled join-gate decision failure join_id=%s action=%s ban_succeeded=%s", join_id, action, discord_ban_succeeded)
+        if discord_ban_succeeded:
+            return "Discord ban succeeded, but a follow-up dashboard/logging step failed. Check Render logs; the member is banned."
+        return "Internal error while processing this action. Check Render logs; no ban success was confirmed."
     return "Unknown action."
 
 
