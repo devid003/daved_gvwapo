@@ -372,6 +372,7 @@ async def whop_campaigns_page(request):
         "whop_alert_channel": channel, "whop_campaign_report_channel_id": (await run(db.get_setting, "whop_campaign_report_channel_id", "")) or "", "whop_redeemed_report_channel_id": (await run(db.get_setting, "whop_redeemed_report_channel_id", "")) or "", "share_link_log_channel": (await run(db.get_setting, "share_link_log_channel_id", "")) or "", "whop_active_report_interval_hours": max(1, int((await run(db.get_setting, "whop_active_report_interval_seconds", "21600")) or "21600") // 3600),
         "redeem_auto_kick_enabled": (await run(db.get_setting, "redeem_auto_kick_enabled", "0")) == "1",
         "redeem_grace_hours": await run(db.get_setting, "redeem_auto_kick_grace_hours", "24"), "whop_campaign_history": history,
+        "rules_auto_channel": await run(db.get_setting, "whop_rules_auto_channel", ""), "rules_auto_interval_hours": max(1, min(24, int(await run(db.get_setting, "whop_rules_auto_interval_hours", "24") or "24"))), "rules_auto_enabled": (await run(db.get_setting, "whop_rules_auto_enabled", "0")) == "1", "rules_auto_message": await run(db.get_setting, "whop_rules_auto_message", "**SERVER RULES — NOTICE**\\n**Member Information**\\nApplies To: All Members\\n**Rules**\\n• No leaking private content\\n• No sharing restricted links or keys\\n• No exposing private member information\\n**Enforcement**\\nWarning / Timeout / Kick / Ban\\n**Security Notice**\\nLeak private information and risk having your own information exposed in return."),
         "whop_monitor_status": {**_WHOP_MONITOR_STATUS, "last_attempt_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_attempt"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_attempt") else "Never"), "last_poll_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_poll"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_poll") else "Never"), "last_success_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_success"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_success") else "Never")}, "whop_monitor_poll_seconds": max(180, int(os.getenv("WHOP_ALERT_POLL_SECONDS", "300"))),
         "nav_path": "/whop-campaigns",
     })
@@ -5628,6 +5629,61 @@ async def member_delete(request):
 # Whop Content Rewards campaign monitor (public listing feed; no account credentials required).
 WHOP_CAMPAIGN_FEED = os.getenv("WHOP_CAMPAIGN_FEED_URL", "https://whop-scraper.omkar.cloud/whop/campaigns/list?sort=newest&page=1").strip()
 
+
+
+async def whop_rules_auto_save(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    channel = str(form.get("rules_channel_id", "")).strip()
+    if not (channel.isdigit() and 15 <= len(channel) <= 20):
+        flash(request, "Enter a valid Discord channel ID for the rules announcement.")
+        return redirect("/whop-campaigns")
+    try:
+        interval = int(str(form.get("rules_interval_hours", "24")).strip())
+        if not 1 <= interval <= 24:
+            raise ValueError
+    except ValueError:
+        flash(request, "Rules announcement interval must be between 1 and 24 hours.")
+        return redirect("/whop-campaigns")
+    message = str(form.get("rules_message", "")).strip()
+    if not message or len(message) > 4000:
+        flash(request, "Rules message is required and must be 4000 characters or fewer.")
+        return redirect("/whop-campaigns")
+    await run(db.set_setting, "whop_rules_auto_channel", channel)
+    await run(db.set_setting, "whop_rules_auto_interval_hours", str(interval))
+    await run(db.set_setting, "whop_rules_auto_message", message)
+    await run(db.set_setting, "whop_rules_auto_enabled", "1" if form.get("rules_auto_enabled") == "1" else "0")
+    await run(db.set_setting, "whop_rules_auto_next_at", str(time.time() + interval * 3600))
+    flash(request, "Rules auto-announcement settings saved.")
+    return redirect("/whop-campaigns")
+
+
+async def _whop_rules_auto_poster():
+    while True:
+        try:
+            enabled = await run(db.get_setting, "whop_rules_auto_enabled", "0") == "1"
+            if enabled and discord_bot.bot.is_ready():
+                channel_id = str(await run(db.get_setting, "whop_rules_auto_channel", "") or "")
+                interval = max(1, min(24, int(await run(db.get_setting, "whop_rules_auto_interval_hours", "24") or "24")))
+                next_at = float(await run(db.get_setting, "whop_rules_auto_next_at", "0") or "0")
+                now = time.time()
+                if channel_id.isdigit() and now >= next_at:
+                    channel = discord_bot.bot.get_channel(int(channel_id))
+                    if channel is None:
+                        try: channel = await discord_bot.bot.fetch_channel(int(channel_id))
+                        except Exception: channel = None
+                    if channel is not None and hasattr(channel, "send"):
+                        body = str(await run(db.get_setting, "whop_rules_auto_message", "") or "").strip()
+                        if body:
+                            embed = discord.Embed(description=body[:4096], color=discord.Color.from_rgb(88, 101, 242))
+                            embed.set_footer(text="$yndicate Security Logs • Rules Notice")
+                            await channel.send(embed=embed)
+                            await run(db.set_setting, "whop_rules_auto_next_at", str(now + interval * 3600))
+        except Exception:
+            log.exception("Whop rules auto-announcement loop failed")
+        await asyncio.sleep(30)
+
 async def whop_alerts_save(request):
     form, resp = await guarded_post(request)
     if resp:
@@ -5915,6 +5971,7 @@ async def lifespan(app):
     run_discord_bot = os.getenv("RUN_DISCORD_BOT", "true").strip().lower() not in ("0", "false", "no", "off")
     task = None
     whop_task = asyncio.create_task(_whop_campaign_monitor()) if run_discord_bot and discord_bot.TOKEN else None
+    rules_task = asyncio.create_task(_whop_rules_auto_poster()) if run_discord_bot and discord_bot.TOKEN else None
     if run_discord_bot and discord_bot.TOKEN:
         task = asyncio.create_task(discord_bot.start_with_backoff(discord_bot.TOKEN))
         task.add_done_callback(lambda t: t.cancelled() or (t.exception() and log.error("Bot stopped: %r", t.exception())))
@@ -5923,6 +5980,10 @@ async def lifespan(app):
     else:
         log.error("DISCORD_TOKEN is not set. The dashboard works but the bot is offline.")
     yield
+    if rules_task is not None:
+        rules_task.cancel()
+        try: await rules_task
+        except asyncio.CancelledError: pass
     if whop_task is not None:
         whop_task.cancel()
         try:
@@ -5983,6 +6044,7 @@ app = Starlette(
         Route("/image/toggle", image_toggle, methods=["POST"]),
         Route("/maintenance/toggle", maintenance_toggle, methods=["POST"]),
         Route("/whop-alerts/save", whop_alerts_save, methods=["POST"]),
+        Route("/whop-rules-auto/save", whop_rules_auto_save, methods=["POST"]),
         Route("/uploads", uploads),
         Route("/antinuke", antinuke_page),
         Route("/antinuke/save", antinuke_save, methods=["POST"]),
