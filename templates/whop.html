@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Whop Campaigns{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Whop Campaign Monitor</h1><p>Automatic campaign detection, Discord alerts, and saved history.</p></div></div>
+{% if flash %}<div class="flash" role="status">{{ flash }}</div>{% endif %}
+<section class="panel"><div class="panel-head"><div><h2>Discord Alert Settings</h2><p>Newly detected campaigns are automatically reported to this channel.</p></div><span class="badge live">Auto monitoring</span></div>
+<div class="panel-body"><form method="post" action="/whop-alerts/save" class="row" style="align-items:end"><input type="hidden" name="csrf" value="{{ csrf }}"><label style="flex:1">Discord channel ID<input name="channel_id" value="{{ whop_alert_channel }}" placeholder="Paste Discord channel ID" inputmode="numeric"></label><button class="btn primary">Save settings</button></form><p class="muted small">The monitor polls periodically. Existing campaigns are baselined at first startup; newly appearing campaigns trigger alerts.</p></div></section>
+<section class="panel"><div class="panel-head"><div><h2>Campaign History</h2><p>Campaigns detected and successfully sent to Discord.</p></div><span class="badge">{{ whop_campaign_history|length }} records</span></div>
+<div class="scroll"><table><tr><th>Detected</th><th>Campaign</th><th>Brand</th><th>Reward</th><th>Budget</th><th>Platforms</th><th></th></tr>
+{% for c in whop_campaign_history %}<tr><td class="nowrap">{{ c.detected|replace('T',' ')|replace('+00:00',' UTC') }}</td><td><b>{{ c.title }}</b></td><td>{{ c.brand }}</td><td>{{ c.reward }}</td><td>{{ c.budget }}</td><td>{{ c.platforms }}</td><td><a class="btn sm" href="{{ c.link }}" target="_blank" rel="noopener">View</a></td></tr>{% else %}<tr><td colspan="7" class="muted">No campaigns reported yet. When the monitor finds a new campaign and posts it, it will appear here.</td></tr>{% endfor %}</table></div></section>
+{% endblock %}
