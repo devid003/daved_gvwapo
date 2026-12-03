@@ -369,7 +369,7 @@ async def whop_campaigns_page(request):
     channel = (await run(db.get_setting, "whop_alert_channel_id", "")) or os.getenv("WHOP_ALERT_CHANNEL_ID", "")
     return templates.TemplateResponse(request=request, name="whop.html", context={
         "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
-        "whop_alert_channel": channel, "whop_campaign_history": history,
+        "whop_alert_channel": channel, "whop_campaign_history": history,\n        "whop_monitor_status": dict(_WHOP_MONITOR_STATUS), "whop_monitor_poll_seconds": max(180, int(os.getenv("WHOP_ALERT_POLL_SECONDS", "300"))),
         "nav_path": "/whop-campaigns",
     })
 
@@ -5665,8 +5665,12 @@ async def whop_alerts_save(request):
     return redirect("/whop-campaigns")
 
 
+_WHOP_MONITOR_STATUS = {"running": False, "last_poll": None, "last_success": None, "active_count": 0, "feed_count": 0, "channel_id": "", "channel_ready": False, "snapshot_sent": False, "last_error": "Monitor has not started."}
+
+
 async def _whop_campaign_monitor():
     # Wait until Discord is connected before polling or sending alerts.
+    _WHOP_MONITOR_STATUS.update(running=True, last_error="", last_poll=time.time())
     log.info("Whop campaign monitor task started; waiting for Discord gateway readiness.")
     if discord_bot.TOKEN:
         await discord_bot.bot.wait_until_ready()
@@ -5695,6 +5699,7 @@ async def _whop_campaign_monitor():
             if not channel_raw:
                 channel_raw = os.getenv("WHOP_ALERT_CHANNEL_ID", "").strip()
             channel_id = int(channel_raw) if channel_raw.isdigit() else 0
+            _WHOP_MONITOR_STATUS.update(channel_id=str(channel_id or ""), channel_ready=False, last_poll=time.time())
             if not channel_id:
                 log.warning("Whop monitor has no destination channel (dashboard setting and WHOP_ALERT_CHANNEL_ID are empty).")
             def fetch_feed():
@@ -5702,11 +5707,12 @@ async def _whop_campaign_monitor():
                 with urllib.request.urlopen(req, timeout=20) as resp:
                     return json.loads(resp.read(2_000_000).decode("utf-8"))
             payload = await run(fetch_feed)
-            campaigns = payload.get("results", []) if isinstance(payload, dict) else []
+            campaigns = payload.get("results", []) if isinstance(payload, dict) else (payload if isinstance(payload, list) else [])
             if not isinstance(campaigns, list):
                 raise ValueError("Unexpected campaign feed shape")
             # Normalize status values from scraper variants; absent status means active.
             active = [x for x in campaigns if isinstance(x, dict) and x.get("id") and str(x.get("status") or "active").strip().lower() not in ("inactive","closed","ended","expired","paused","deleted")]
+            _WHOP_MONITOR_STATUS.update(last_success=time.time(), feed_count=len(campaigns), active_count=len(active), last_error="")
             log.info("Whop feed poll succeeded: returned=%d active=%d channel_configured=%s", len(campaigns), len(active), bool(channel_id))
             ids = {str(x["id"]) for x in active}
             fresh = [x for x in active if str(x["id"]) not in known]
