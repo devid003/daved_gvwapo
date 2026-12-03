@@ -5638,12 +5638,12 @@ async def whop_alerts_save(request):
     return redirect("/whop-campaigns")
 
 
-_WHOP_MONITOR_STATUS = {"running": False, "last_poll": None, "last_success": None, "active_count": 0, "feed_count": 0, "channel_id": "", "channel_ready": False, "snapshot_sent": False, "last_error": "Monitor has not started."}
+_WHOP_MONITOR_STATUS = {"running": False, "last_poll": None, "last_success": None, "active_count": 0, "feed_count": 0, "channel_id": "", "channel_ready": False, "snapshot_sent": False, "last_error": "Monitor has not started.", "last_attempt": None, "last_attempt_error": ""}
 
 
 async def _whop_campaign_monitor():
     # Poll feed independently of Discord gateway; queue deliveries while reconnecting.
-    _WHOP_MONITOR_STATUS.update(running=True, last_error="", last_poll=time.time())
+    _WHOP_MONITOR_STATUS.update(running=True, last_error="", last_attempt_error="", last_poll=time.time())
     log.info("Whop campaign monitor task started; Discord ready=%s", discord_bot.bot.is_ready())
     # Read dashboard configuration dynamically so saving a channel starts alerts
     # without requiring an environment variable or restarting the service.
@@ -5682,7 +5682,7 @@ async def _whop_campaign_monitor():
                 raise ValueError("Unexpected campaign feed shape")
             # Normalize status values from scraper variants; absent status means active.
             active = [x for x in campaigns if isinstance(x, dict) and x.get("id") and str(x.get("status") or "active").strip().lower() not in ("inactive","closed","ended","expired","paused","deleted")]
-            _WHOP_MONITOR_STATUS.update(last_success=time.time(), feed_count=len(campaigns), active_count=len(active), last_error="")
+            _WHOP_MONITOR_STATUS.update(last_success=time.time(), feed_count=len(campaigns), active_count=len(active), last_error="", last_attempt=time.time(), last_attempt_error="")
             log.info("Whop feed poll succeeded: returned=%d active=%d channel_configured=%s", len(campaigns), len(active), bool(channel_id))
             ids = {str(x["id"]) for x in active}
             fresh = [x for x in active if str(x["id"]) not in known]
@@ -5776,7 +5776,8 @@ async def _whop_campaign_monitor():
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.warning("Whop campaign monitor cycle failed: %s", exc)
+            _WHOP_MONITOR_STATUS.update(last_attempt=time.time(), last_attempt_error=f"{type(exc).__name__}: {str(exc)[:350]}", last_error=f"{type(exc).__name__}: {str(exc)[:350]}")
+            log.exception("Whop campaign monitor cycle failed")
         await asyncio.sleep(poll_seconds)
 
 
