@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Discord Bans{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Discord User Bans</h1><p>Ban a Discord account directly from this dashboard using its numeric User ID.</p></div><span class="badge denied">{{ banned|length }} recorded bans</span></div>
+<section class="panel" style="border:1px solid var(--bad)">
+ <div class="panel-head"><div><h2>Ban user by Discord ID</h2><p>Server-side ban plus linked website access revocation.</p></div></div>
+ <div class="panel-body">
+  <div role="alert" style="padding:12px 14px;border-radius:10px;background:var(--bad-soft);color:var(--bad);border:1px solid var(--bad);margin-bottom:16px"><strong>WARNING:</strong> This performs a real Discord server ban. Verify the User ID and server carefully. The user will be blocked from the server and linked member website access will be revoked.</div>
+  <form method="post" action="/member/ban" onsubmit="return confirm('WARNING: Execute a real Discord ban for this user ID and revoke linked website access?');" style="display:grid;gap:12px;max-width:650px">
+   <input type="hidden" name="csrf" value="{{ csrf }}">
+   <label class="field">Discord server<select name="gid" required><option value="">Choose server…</option>{% for g in guilds %}<option value="{{ g.id }}">{{ g.name }} — {{ g.id }}</option>{% endfor %}</select></label>
+   <label class="field">Discord User ID<input type="text" name="uid" inputmode="numeric" pattern="[0-9]{17,20}" required placeholder="e.g. 123456789012345678"></label>
+   <label class="field">Ban reason<input type="text" name="reason" maxlength="500" required placeholder="Reason for moderation action"></label>
+   <button class="btn bad" type="submit">⚠ Ban Discord User</button>
+  </form>
+ </div>
+</section>
+<section class="panel" style="margin-top:18px"><div class="panel-head"><div><h2>Recorded ban decisions</h2><p>Latest ban records from the dashboard/moderation database.</p></div></div>
+{% if banned %}<div class="scroll"><table><thead><tr><th>Discord User ID</th><th>Server ID</th><th>Username</th><th>Status</th><th>Decision timestamp</th></tr></thead><tbody>{% for b in banned %}<tr><td><code>{{ b.user_id }}</code></td><td><code>{{ b.guild_id }}</code></td><td>{{ b.username }}</td><td><span class="badge denied">{{ b.status }}</span></td><td>{{ b.decided_at.strftime('%Y-%m-%d %H:%M:%S UTC') if b.decided_at else '—' }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty">No ban decisions are recorded yet.</div>{% endif %}
+</section>
+{% endblock %}
