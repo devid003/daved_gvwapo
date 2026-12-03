@@ -5651,6 +5651,9 @@ async def whop_alerts_save(request):
 
 
 async def _whop_campaign_monitor():
+    # Wait until the Discord client is authenticated before resolving/sending to channels.
+    if discord_bot.TOKEN:
+        await discord_bot.bot.wait_until_ready()
     # Read dashboard configuration dynamically so saving a channel starts alerts
     # without requiring an environment variable or restarting the service.
     poll_seconds = max(180, int(os.getenv("WHOP_ALERT_POLL_SECONDS", "300")))
@@ -5774,7 +5777,7 @@ async def lifespan(app):
     # RUN_DISCORD_BOT=false when the bot is hosted by the separate worker.
     run_discord_bot = os.getenv("RUN_DISCORD_BOT", "true").strip().lower() not in ("0", "false", "no", "off")
     task = None
-    whop_task = asyncio.create_task(_whop_campaign_monitor())
+    whop_task = asyncio.create_task(_whop_campaign_monitor()) if run_discord_bot and discord_bot.TOKEN else None
     if run_discord_bot and discord_bot.TOKEN:
         task = asyncio.create_task(discord_bot.start_with_backoff(discord_bot.TOKEN))
         task.add_done_callback(lambda t: t.cancelled() or (t.exception() and log.error("Bot stopped: %r", t.exception())))
@@ -5783,11 +5786,12 @@ async def lifespan(app):
     else:
         log.error("DISCORD_TOKEN is not set. The dashboard works but the bot is offline.")
     yield
-    whop_task.cancel()
-    try:
-        await whop_task
-    except asyncio.CancelledError:
-        pass
+    if whop_task is not None:
+        whop_task.cancel()
+        try:
+            await whop_task
+        except asyncio.CancelledError:
+            pass
     if task is not None:
         try:
             await asyncio.wait_for(botstatus.post_offline(), timeout=8)
