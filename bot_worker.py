@@ -22,6 +22,7 @@ log = logging.getLogger("syndicate.bot_worker")
 
 import db  # noqa: E402
 import discord_bot  # noqa: E402
+from app import _whop_campaign_monitor  # noqa: E402
 
 # Import every module that registers Discord commands, listeners or startup
 # hooks. Keep this list aligned with the Discord-related imports in app.py.
@@ -74,9 +75,15 @@ async def main() -> None:
         discord_bot.IMAGE_STATE["enabled"] = saved == "1"
 
     log.info("Starting dedicated Syndicate Discord worker")
+    whop_task = asyncio.create_task(_whop_campaign_monitor())
     try:
         await discord_bot.start_with_backoff(token)
     finally:
+        whop_task.cancel()
+        try:
+            await whop_task
+        except asyncio.CancelledError:
+            pass
         try:
             await asyncio.wait_for(botstatus.post_offline(), timeout=8)
         except Exception:
