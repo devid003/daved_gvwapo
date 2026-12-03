@@ -137,10 +137,17 @@ class _CodeModal(discord.ui.Modal):
 
 
 async def _send_verification_log(interaction: discord.Interaction, status: str, details: str, code: str = "") -> None:
-    """Send a redemption audit event to the dashboard-configured channel."""
+    """Persist every verification event for dashboard, then optionally send channel log."""
     guild = interaction.guild
     if guild is None:
         return
+    user = interaction.user
+    avatar = str(getattr(getattr(user, "display_avatar", None), "url", "") or "")
+    try:
+        await run(db.record_verification_audit, guild.id, user.id, str(user),
+                  getattr(user, "display_name", user.name), avatar, status, code, details)
+    except Exception:
+        log.exception("Could not persist verification audit for dashboard")
     cid = await run(_get_id, "vrf_log_channel", guild.id)
     if not cid:
         return
@@ -152,18 +159,12 @@ async def _send_verification_log(interaction: discord.Interaction, status: str, 
             log.warning("Verifier log channel %s is unavailable", cid)
             return
     color = {"SUCCESS": 0x1F9D4D, "PENDING": 0xE0A800}.get(status, 0xD64545)
-    user = interaction.user
-    try:
-        await run(db.record_verification_audit, guild.id, user.id, str(user), getattr(user, "display_name", user.name), str(getattr(getattr(user, "display_avatar", None), "url", "") or ""), status, code, details)
-    except Exception:
-        log.exception("Could not persist verification audit for dashboard")
-    avatar = getattr(getattr(user, "display_avatar", None), "url", None)
     embed = discord.Embed(title="Verification " + status, color=color, timestamp=discord.utils.utcnow())
     embed.add_field(name="Discord Username", value=f"{user} ({getattr(user, 'display_name', user.name)})", inline=False)
     embed.add_field(name="Discord ID", value=str(user.id), inline=True)
     embed.add_field(name="Profile", value=f"<@{user.id}>", inline=True)
     embed.add_field(name="Server", value=f"{guild.name} ({guild.id})", inline=False)
-    embed.add_field(name="Result / Code", value=details[:1000], inline=False)
+    embed.add_field(name="Result / Code", value=details[:1000] + (f"\\nCode: `{code}`" if code else ""), inline=False)
     embed.set_author(name=BRAND)
     if avatar:
         embed.set_thumbnail(url=avatar)
