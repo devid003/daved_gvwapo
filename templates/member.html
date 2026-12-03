@@ -90,4 +90,15 @@
   </table></div>
   {% else %}<div class="empty">No device checks recorded.</div>{% endif %}
 </section>
+<section class="panel" style="margin-top:18px;border:1px solid #b83b45">
+  <div class="panel-head"><div><h2 style="color:#ff777f">Danger zone — Ban Discord user</h2><p>Ban this Discord account from the selected server by numeric Discord user ID.</p></div><span class="badge off">Irreversible until unbanned</span></div>
+  <div class="panel-body">
+    <div role="alert" style="padding:12px 14px;border-radius:10px;background:rgba(190,35,45,.14);border:1px solid rgba(230,70,80,.45);margin-bottom:14px"><strong>WARNING:</strong> This action will issue a real Discord server ban for user ID <code>{{ uid }}</code> and revoke linked member website access. The member will be unable to enter the server until manually unbanned. Double-check the ID and reason before proceeding.</div>
+    <form method="post" action="/member/ban" onsubmit="return confirm('FINAL WARNING\\nYou are about to BAN Discord user ID {{ uid }} from this server and revoke linked website access. Continue?');" style="display:grid;gap:12px">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="uid" value="{{ uid }}"><input type="hidden" name="gid" value="{{ gid }}">
+      <label class="field">Ban reason <input type="text" name="reason" maxlength="500" required placeholder="Enter a clear moderation reason"></label>
+      <button class="btn bad" type="submit">⚠ Ban Discord user {{ uid }}</button>
+    </form>
+  </div>
+</section>
 {% endblock %}
