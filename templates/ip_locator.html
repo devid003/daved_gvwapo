@@ -41,7 +41,7 @@
   <div class="loc-body">
    <form id="loc-form" class="loc-form"><input id="loc-ip" type="text" placeholder="Example: 8.8.8.8" autocomplete="off" required><button class="btn primary" type="submit">Locate IP</button></form>
    <p id="loc-status" class="loc-note" aria-live="polite"></p>
-   <div id="loc-result" class="loc-result"><b id="loc-title"></b><p id="loc-details" class="loc-note"></p><a id="loc-open" class="btn primary" target="_blank" rel="noopener noreferrer">Open location in map ↗</a><div class="loc-map-note">The map opens in a separate tab to avoid embedded-map blocking by some browsers or hosting security policies.</div></div>
+   <div id="loc-result" class="loc-result"><b id="loc-title"></b><p id="loc-details" class="loc-note"></p><div class="panel" style="padding:14px;margin:12px 0"><strong>Approximate coordinates</strong><div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:10px"><div><span class="small muted">Latitude</span><div><code id="loc-lat">—</code></div></div><div><span class="small muted">Longitude</span><div><code id="loc-lon">—</code></div></div></div><button id="loc-copy-coords" class="btn sm" type="button" style="margin-top:12px">Copy coordinates</button><span id="loc-copy-status" class="small muted" aria-live="polite"></span></div><a id="loc-open" class="btn primary" target="_blank" rel="noopener noreferrer">Open location in map ↗</a><div class="loc-map-note">Coordinates are approximate IP-geolocation centroid data, not a precise device GPS fix or street address. The map opens in a separate tab.</div></div>
   </div>
  </section>
  <section class="loc-card">
@@ -104,12 +104,16 @@
    const response=await fetch('/ip-locator/lookup?ip='+encodeURIComponent(ip),{credentials:'same-origin'});
    const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error||'Lookup failed');
    document.getElementById('loc-title').textContent=data.ip;
+   document.getElementById('loc-lat').textContent=data.latitude==null?'Unavailable':String(data.latitude);
+   document.getElementById('loc-lon').textContent=data.longitude==null?'Unavailable':String(data.longitude);
+   document.getElementById('loc-copy-status').textContent='';
    document.getElementById('loc-details').textContent=[data.city,data.region,data.country,data.postal?'Postal '+data.postal:'',data.isp?'ISP: '+data.isp:'',data.org?'Organization: '+data.org:'',data.provider?'Source: '+data.provider:'',data.latitude!=null?data.latitude+', '+data.longitude:''].filter(Boolean).join(' · ');
    document.getElementById('loc-open').href=data.map_url||'#';
    if(data.latitude!=null&&data.longitude!=null)document.getElementById('loc-open').href='https://www.openstreetmap.org/?mlat='+encodeURIComponent(data.latitude)+'&mlon='+encodeURIComponent(data.longitude)+'#map=12/'+encodeURIComponent(data.latitude)+'/'+encodeURIComponent(data.longitude);
    result.style.display='block';status.textContent='Approximate location found. The map marker is not an exact address.';
   }catch(err){status.textContent=err.message||'Unable to locate this IP.';}
  }
+ document.getElementById('loc-copy-coords').addEventListener('click',async()=>{const lat=document.getElementById('loc-lat').textContent,lon=document.getElementById('loc-lon').textContent;const msg=document.getElementById('loc-copy-status');if(lat==='Unavailable'||lon==='Unavailable'){msg.textContent=' Coordinates unavailable';return;}try{await navigator.clipboard.writeText(lat+', '+lon);msg.textContent=' Copied';}catch(e){msg.textContent=' Clipboard permission denied';}});
  form.addEventListener('submit',e=>{e.preventDefault();locate(input.value.trim());});
  filter.addEventListener('input',()=>refresh());
  refresh();setInterval(refresh,15000);
