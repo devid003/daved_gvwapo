@@ -5705,7 +5705,14 @@ async def _whop_campaign_monitor():
                 log.info("Whop monitor has %d campaigns pending Discord report.", len(fresh))
             fresh.sort(key=lambda x: str(x.get("listed_at") or x.get("created_at") or ""))
             channel = None
-            channel_state = "No channel ID configured" if not channel_id else "Discord gateway not ready"
+            channel_state = "No channel ID configured" if not channel_id else "Waiting for Discord gateway"
+            if channel_id:
+                # Wait briefly for the gateway on startup/reconnect instead of
+                # recording a transient not-ready state for the full poll cycle.
+                for _ in range(30):
+                    if discord_bot.bot.is_ready():
+                        break
+                    await asyncio.sleep(1)
             if channel_id and discord_bot.bot.is_ready():
                 try:
                     channel = discord_bot.bot.get_channel(channel_id)
