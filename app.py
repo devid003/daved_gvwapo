@@ -4547,6 +4547,31 @@ async def watch_feedback_send(request):
     try:
         who = f"{username} | Discord: {discord_name}"
         fid = await run(db.add_feedback, "web", who, msg, "", 0, category, contact, False)
+        # Route website feedback to the owner-selected Logcat channel (per server).
+        try:
+            overview = await run(db.overview)
+            log_channel_id = ""
+            log_guild_name = "Website feedback"
+            for srv in overview.get("servers", []):
+                candidate = await run(db.get_setting, f"fbk_log_channel:{srv.guild_id}", "")
+                if str(candidate).isdigit():
+                    log_channel_id = str(candidate)
+                    log_guild_name = srv.name or str(srv.guild_id)
+                    break
+            if log_channel_id and discord_bot.bot.is_ready():
+                log_channel = discord_bot.bot.get_channel(int(log_channel_id))
+                if log_channel is None:
+                    log_channel = await discord_bot.bot.fetch_channel(int(log_channel_id))
+                log_embed = discord.Embed(title="New Website Feedback", color=0x2747C7, timestamp=dt.datetime.now(dt.timezone.utc))
+                log_embed.add_field(name="Member", value=f"{username} · Discord: {discord_name}", inline=False)
+                log_embed.add_field(name="Server / Routing", value=log_guild_name, inline=False)
+                log_embed.add_field(name="Category", value=category or "General", inline=True)
+                log_embed.add_field(name="Contact", value=contact, inline=True)
+                log_embed.add_field(name="Feedback", value=msg[:4000], inline=False)
+                log_embed.set_footer(text=f"Feedback record #{fid} · $yndicate Logcat")
+                await log_channel.send(embed=log_embed, allowed_mentions=discord.AllowedMentions.none())
+        except Exception:
+            log.exception("Could not post website feedback to configured Logcat channel")
         subject = f"[Feedback] {category or 'General'} from {discord_name}"
         text = ("New feedback from the website\n\n"
                 f"Website account: {username}\nDiscord name: {discord_name}\nCategory: {category or '(none)'}\nReply-to Gmail: {contact}\n\n{msg}")
