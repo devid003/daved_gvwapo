@@ -5807,8 +5807,19 @@ async def _whop_campaign_monitor():
                 snapshot.set_footer(text=f"Syndicate Campaign Monitor • Active listings: {len(active)} • Refresh every {report_interval // 3600}h")
                 active_id_embed = discord.Embed(title="🪪 ACTIVE REDEEMED IDs", description=roster_text[:4000], color=0x2ECC71, timestamp=dt.datetime.now(dt.timezone.utc))
                 active_id_embed.add_field(name="Total active redeemed members", value=str(len(roster)), inline=True)
-                await channel.send(embed=snapshot)
-                await channel.send(embed=active_id_embed)
+                # Organize periodic reports into a dedicated Discord category with two clean channels.
+                report_guild = channel.guild
+                report_category = discord.utils.get(report_guild.categories, name="SYNDICATE REPORTS")
+                if report_category is None:
+                    report_category = await report_guild.create_category("SYNDICATE REPORTS", reason="Organize automated Whop and redeemed-ID reports")
+                campaign_report_channel = discord.utils.get(report_guild.text_channels, name="whop-active-campaigns", category=report_category)
+                if campaign_report_channel is None:
+                    campaign_report_channel = await report_guild.create_text_channel("whop-active-campaigns", category=report_category, reason="Dedicated Whop campaign digest")
+                redeemed_report_channel = discord.utils.get(report_guild.text_channels, name="active-redeemed-ids", category=report_category)
+                if redeemed_report_channel is None:
+                    redeemed_report_channel = await report_guild.create_text_channel("active-redeemed-ids", category=report_category, reason="Dedicated active redeemed-ID roster")
+                await campaign_report_channel.send(embed=snapshot)
+                await redeemed_report_channel.send(embed=active_id_embed)
                 last_active_report = time.time()
                 log.info("Whop active-campaign report sent: listed=%d active=%d channel=%s", len(latest), len(active), channel_id)
             if fresh and not channel_id:
