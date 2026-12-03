@@ -97,7 +97,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
                      "/device-resets", "/device-resets/save", "/device-resets/panel", "/device-resets/panel/remove",
                      "/device-resets/link-account",
                      "/device-resets/reset", "/device-resets/send-code", "/device-resets/delete",
-                     "/image/toggle", "/maintenance/toggle", "/uploads", "/antinuke",
+                     "/image/toggle", "/maintenance/toggle", "/whop-alerts/save", "/uploads", "/antinuke",
                      "/antinuke/save", "/links", "/links/save", "/links/invites",
                      "/unsent", "/unsent/save", "/unsent/channel", "/status",
                      "/status/save", "/status/channel", "/status.json", "/ip-locator",
@@ -350,7 +350,7 @@ async def index(request):
         "prompts_total": await run(db.prompt_use_total),
         "ticket_config": ticket_config,
         "ticket_counts": ticket_counts,
-        "maintenance": await run(db.get_setting, "site_maintenance", "0") == "1",
+        "maintenance": await run(db.get_setting, "site_maintenance", "0") == "1",\n        "whop_alert_channel": (await run(db.get_setting, "whop_alert_channel_id", "")) or os.getenv("WHOP_ALERT_CHANNEL_ID", ""),
     }
     return templates.TemplateResponse(request=request, name="index.html", context=ctx)
 
@@ -5618,6 +5618,19 @@ async def member_delete(request):
 # Whop Content Rewards campaign monitor (public listing feed; no account credentials required).
 WHOP_CAMPAIGN_FEED = "https://whop-scraper.omkar.cloud/whop/campaigns/list?sort=newest&page=1"
 
+async def whop_alerts_save(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    channel = str(form.get("channel_id", "")).strip()
+    if channel and not (channel.isdigit() and 15 <= len(channel) <= 20):
+        flash(request, "Invalid Discord channel ID.")
+        return redirect("/")
+    await run(db.set_setting, "whop_alert_channel_id", channel)
+    flash(request, "Whop campaign alert channel saved." if channel else "Whop campaign alerts disabled.")
+    return redirect("/")
+
+
 async def _whop_campaign_monitor():
     channel_raw = os.getenv("WHOP_ALERT_CHANNEL_ID", "").strip()
     if not channel_raw.isdigit():
@@ -5768,7 +5781,7 @@ app = Starlette(
         Route("/device-resets/delete", device_reset_delete, methods=["POST"]),
         Route("/members/set", members_set, methods=["POST"]),
         Route("/image/toggle", image_toggle, methods=["POST"]),
-        Route("/maintenance/toggle", maintenance_toggle, methods=["POST"]),
+        Route("/maintenance/toggle", maintenance_toggle, methods=["POST"]),\n        Route("/whop-alerts/save", whop_alerts_save, methods=["POST"]),
         Route("/uploads", uploads),
         Route("/antinuke", antinuke_page),
         Route("/antinuke/save", antinuke_save, methods=["POST"]),
