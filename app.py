@@ -5881,19 +5881,23 @@ async def _whop_campaign_monitor():
                 # Separate active redeemed-ID roster embed, formatted exactly as username ID0017 — ID #17.
                 roster = []
                 try:
+                    # Active roster is rebuilt as a contiguous 1..N list, avoiding gaps
+                    # caused by stale/deleted registrations or duplicate historical logs.
                     redeemed_rows = await run(db.list_redeem_logs, None, 1000)
                     redeemed_map = {}
                     for row in redeemed_rows:
                         num = int(getattr(row, "member_number", 0) or 0)
                         if num > 0:
                             redeemed_map[int(row.user_id)] = num
-                    seen_members = set()
+                    active_members = {}
                     for guild in discord_bot.bot.guilds:
                         for member in guild.members:
-                            num = redeemed_map.get(member.id)
-                            if num and member.id not in seen_members:
-                                seen_members.add(member.id)
-                                roster.append(f"• {member.display_name} ID{num:04d} — ID #{num}")
+                            original_num = redeemed_map.get(member.id)
+                            if original_num and member.id not in active_members:
+                                active_members[member.id] = member
+                    ordered_members = sorted(active_members.values(), key=lambda m: (redeemed_map.get(m.id, 10**9), m.id))
+                    for sequential_id, member in enumerate(ordered_members, start=1):
+                        roster.append(f"• {member.display_name} ID{sequential_id:04d} — ID #{sequential_id}")
                     roster_text = "\n".join(roster[:35]) if roster else "No active redeemed members found."
                 except Exception:
                     log.exception("Active redeemed-ID roster generation failed")
