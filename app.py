@@ -2794,7 +2794,7 @@ async def commands_page(request):
     if not authed(request):
         return redirect("/login")
     ctx = {"csrf": csrf_token(request), "flash": request.session.pop("flash", None), "nav_path": "/commands"}
-    return templates.TemplateResponse("commands.html", {"request": request, **ctx})
+    return templates.TemplateResponse(request=request, name="commands.html", context=ctx)
 
 
 async def prompts_page(request):
