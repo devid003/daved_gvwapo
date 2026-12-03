@@ -4574,6 +4574,7 @@ async def feedback_page(request):
         "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
         "servers": servers, "gid": gid,
         "channel": await run(db.get_setting, f"fbk_channel:{gid}", "") if gid else "",
+        "log_channel": await run(db.get_setting, f"fbk_log_channel:{gid}", "") if gid else "",
         "panel_posted": bool(await run(db.get_setting, f"fbk_panel_msg:{gid}", "")) if gid else False,
         "items": items, "email_to": mailer.FEEDBACK_TO, "email_provider": mailer.provider(),
         "nav_path": "/feedback",
@@ -4587,8 +4588,10 @@ async def feedback_channel_save(request):
     gid = parse_id(form.get("guild_id")) or 0
     if gid:
         ch = str(form.get("channel", "")).strip()
+        log_ch = str(form.get("log_channel", "")).strip()
         await run(db.set_setting, f"fbk_channel:{gid}", ch if ch.isdigit() else "")
-        flash(request, "Feedback settings saved.")
+        await run(db.set_setting, f"fbk_log_channel:{gid}", log_ch if log_ch.isdigit() else "")
+        flash(request, "Feedback panel and Logcat channel settings saved.")
     return redirect(f"/feedback?guild_id={gid}" if gid else "/feedback")
 
 
