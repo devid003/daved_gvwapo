@@ -339,6 +339,20 @@ class PendingVerification(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
 
+class MemberTrace(Base):
+    __tablename__ = "member_trace_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    username: Mapped[str] = mapped_column(String(200), default="")
+    display_name: Mapped[str] = mapped_column(String(200), default="")
+    avatar_url: Mapped[str] = mapped_column(String(500), default="")
+    event: Mapped[str] = mapped_column(String(32), default="JOIN")
+    account_created_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+    server_joined_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+    event_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
 class VerificationAudit(Base):
     __tablename__ = "verification_audit"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -1380,6 +1394,21 @@ def delete_device_reset_request(rid: int) -> None:
 
 
 # ---------- pending verifications (redeem -> admin approves) ----------
+def record_member_trace(guild_id: int, user_id: int, username: str, display_name: str, avatar_url: str, event: str, account_created_at=None, server_joined_at=None) -> int:
+    def naive(v):
+        if v is None: return None
+        if getattr(v, "tzinfo", None): return v.astimezone(dt.timezone.utc).replace(tzinfo=None)
+        return v
+    with Session.begin() as s:
+        row=MemberTrace(guild_id=guild_id,user_id=user_id,username=(username or "")[:200],display_name=(display_name or "")[:200],avatar_url=(avatar_url or "")[:500],event=(event or "JOIN")[:32],account_created_at=naive(account_created_at),server_joined_at=naive(server_joined_at),event_at=utcnow())
+        s.add(row);s.flush();return row.id
+
+
+def list_member_trace(guild_id: int, limit: int = 500) -> list:
+    with Session() as s:
+        return list(s.scalars(select(MemberTrace).where(MemberTrace.guild_id==guild_id).order_by(MemberTrace.event_at.desc()).limit(max(1,min(limit,1000)))))
+
+
 def record_verification_audit(guild_id: int, discord_id: int, username: str, display_name: str, avatar_url: str, status: str, code: str = "", details: str = "") -> int:
     with Session.begin() as s:
         row = VerificationAudit(guild_id=guild_id or 0, discord_id=discord_id or 0,
