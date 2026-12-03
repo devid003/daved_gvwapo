@@ -119,17 +119,17 @@ class _CodeModal(discord.ui.Modal):
         redeemed_gid = interaction.guild_id or 0
         community_gid = await run(community_for_gateway, redeemed_gid) or redeemed_gid
         if redeemed_gid != community_gid:
-            await interaction.followup.send("Redeem this Gateway-issued code in the configured Community server.", ephemeral=True)
+            await interaction.followup.send("Redeem this verification code in the configured Community server.", ephemeral=True)
             return
         ok = await run(_check_code, community_gid, interaction.user.id, typed)
         if not ok:
-            await interaction.followup.send("That code is wrong or expired. Rejoin the Gateway server to get a fresh code.", ephemeral=True)
+            await interaction.followup.send("That code is incorrect or expired. Tap **Verify** to request a new code.", ephemeral=True)
             await _send_verification_log(interaction, "FAILED", "Invalid, expired, or account-mismatched gateway code.")
             return
         ok_grant, detail = await grant_and_clear(community_gid, interaction.user.id)
         if ok_grant:
-            await interaction.followup.send("Gateway verification complete. Your Community role has been granted!", ephemeral=True)
-            await _send_verification_log(interaction, "SUCCESS", f"Gateway code redeemed - {detail}.")
+            await interaction.followup.send("Verification complete. Your configured role has been granted!", ephemeral=True)
+            await _send_verification_log(interaction, "SUCCESS", f"One-time code redeemed - {detail}.")
         else:
             await run(_store_code, community_gid, interaction.user.id, typed, GATE_CODE_TTL)
             await interaction.followup.send("Code is valid, but role grant failed. Admin must fix the role/bot permissions; your code is preserved for retry.", ephemeral=True)
@@ -238,48 +238,6 @@ async def grant_and_clear(gid: int, uid: int) -> tuple:
     return ok, "; ".join(detail) or "nothing to do"
 
 
-async def _on_gateway_join(member):
-    """Issue an account-bound code only when the user joins the configured Gateway."""
-    try:
-        community_gid = await run(community_for_gateway, member.guild.id)
-        if not community_gid:
-            return
-        code = _new_code()
-        await run(_store_code, community_gid, member.id, code, GATE_CODE_TTL)
-        invite = await run(db.get_setting, f"vrf_invite:{community_gid}", "")
-        desc = f"Gateway join detected. Your one-time verification code:\n\n**{code}**\n"
-        if invite:
-            desc += f"\nJoin the Community server: {invite}\n"
-        desc += "\nRedeem this code in the Community server's verification panel. It expires in 60 minutes."
-        embed = discord.Embed(title="Your Gateway verification code", description=desc, color=BLURPLE)
-        embed.set_author(name=BRAND)
-        await member.send(embed=embed)
-    except discord.Forbidden:
-        log.warning("Gateway verification code DM blocked for %s", member.id)
-    except Exception:
-        log.exception("Gateway join verification handler failed")
-
-
-def _install_join_handler():
-    existing = getattr(bot, "on_member_join", None)
-    if existing is None:
-        setattr(bot, "on_member_join", _on_gateway_join)
-        return
-    async def chained(member):
-        try:
-            await existing(member)
-        except Exception:
-            log.exception("Existing on_member_join handler failed")
-        try:
-            await _on_gateway_join(member)
-        except Exception:
-            log.exception("Verifier gateway join handler failed")
-    setattr(bot, "on_member_join", chained)
-
-
-_install_join_handler()
-
-
 # ------------------------- dispatch (called from prompt_commands.on_interaction for "vrf:" ids) -------------------------
 async def _already_verified(interaction: discord.Interaction) -> bool:
     """True if the member already holds the verified role here (so they can't re-verify)."""
@@ -309,7 +267,7 @@ async def on_component(interaction: discord.Interaction, cid: str):
                 await interaction.user.send(embed=embed)
                 await interaction.response.send_message("I've sent your verification code by DM. Check your messages, then tap **Redeem** here.", ephemeral=True)
             except discord.Forbidden:
-                await run(_store_code, gid, interaction.user.id, "", 1)
+                await run(_store_code, gid, interaction.user.id, "", 0)
                 await interaction.response.send_message("I couldn't DM you. Enable DMs from server members, then tap **Verify** again.", ephemeral=True)
         elif cid == "vrf:redeem":
             await interaction.response.send_modal(_CodeModal())
