@@ -90,7 +90,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
             "/", "/login", "/logout","/usage", "/usage.csv", "/servers/add", "/servers/remove",
                      "/tickets", "/tickets/save", "/tickets/ai/save", "/members/set",
                      "/codes", "/codes/new", "/codes/delete", "/codes/panel", "/codes/panel/remove",
-                     "/codes/log/save", "/redeem-logcat", "/invites", "/invites/save",
+                     "/codes/log/save", "/codes/whop-access/save", "/redeem-logcat", "/invites", "/invites/save",
                      "/verify", "/verify/save", "/verify/panel", "/verify/panel/remove", "/verify/generate",
                      "/verify/approve", "/verify/reject",
                      "/feedback", "/feedback/save", "/feedback/panel", "/feedback/panel/remove", "/feedback/delete", "/feedback/test",
@@ -417,6 +417,8 @@ async def codes_page(request):
     rpanel_ch = await run(db.get_setting, f"rpanel_ch:{gid}", "") if gid else ""
     redeem_log_ch = await run(db.get_setting, f"redeem_log_ch:{gid}", "") if gid else ""
     redeem_log_on = (await run(db.get_setting, f"redeem_log_on:{gid}", "0") == "1") if gid else False
+    whop_access_role = await run(db.get_setting, f"whop_access_role:{gid}", "") if gid else ""
+    whop_access_channel = await run(db.get_setting, f"whop_access_channel:{gid}", "") if gid else ""
     now = db.utcnow()
     ttl = security.ACCESS_CODE_TTL
     expired_ids = {c.id for c in codes if c.used_at is None and c.created_at is not None
@@ -426,6 +428,7 @@ async def codes_page(request):
         "servers": servers, "gid": gid, "codes": codes, "counts": counts,
         "rpanel_ch": rpanel_ch, "new_code": request.session.pop("new_code", None),
         "redeem_log_ch": redeem_log_ch, "redeem_log_on": redeem_log_on,
+        "whop_access_role": whop_access_role, "whop_access_channel": whop_access_channel,
         "expired_ids": expired_ids, "ttl_mins": max(1, ttl // 60),
         "nav_path": "/codes", "tz": TZ_LABEL,
     })
@@ -459,6 +462,38 @@ async def codes_log_save(request):
     await run(db.set_setting, f"redeem_log_ch:{gid}", channel_id if enabled else "")
     await run(db.set_setting, f"redeem_log_on:{gid}", "1" if enabled else "0")
     flash(request, "Redeem Logcat settings saved.")
+    return redirect(f"/codes?guild_id={gid}")
+
+
+async def whop_access_save(request):
+    """Configure the role/channel gate granted after a successful access-code redemption."""
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    role_id = str(form.get("role_id", "")).strip()
+    channel_id = str(form.get("channel_id", "")).strip()
+    if not gid or gid not in await run(db.allowed_guild_ids):
+        flash(request, "Choose an approved server first.")
+        return redirect("/codes")
+    if not role_id.isdigit() or not channel_id.isdigit():
+        flash(request, "Enter both a valid Role ID and Channel ID.")
+        return redirect(f"/codes?guild_id={gid}")
+    guild = discord_bot.bot.get_guild(gid) if discord_bot.bot.is_ready() else None
+    if guild is None:
+        flash(request, "Bot is offline or the selected server is unavailable.")
+        return redirect(f"/codes?guild_id={gid}")
+    role = guild.get_role(int(role_id))
+    channel = guild.get_channel(int(channel_id))
+    if role is None or channel is None:
+        flash(request, "Role ID or Channel ID was not found in the selected server.")
+        return redirect(f"/codes?guild_id={gid}")
+    if role.is_default() or role.managed:
+        flash(request, "Choose a normal assignable server role, not @everyone or a managed integration role.")
+        return redirect(f"/codes?guild_id={gid}")
+    await run(db.set_setting, f"whop_access_role:{gid}", role_id)
+    await run(db.set_setting, f"whop_access_channel:{gid}", channel_id)
+    flash(request, "Whop redeem access settings saved. Members will receive this role after successful redemption.")
     return redirect(f"/codes?guild_id={gid}")
 
 
@@ -6014,6 +6049,7 @@ app = Starlette(
         Route("/tickets/ai/save", tickets_ai_save, methods=["POST"]),
         Route("/codes", codes_page),
         Route("/codes/log/save", codes_log_save, methods=["POST"]),
+        Route("/codes/whop-access/save", whop_access_save, methods=["POST"]),
         Route("/redeem-logcat", redeem_logcat_page),
         Route("/codes/new", codes_new, methods=["POST"]),
         Route("/codes/delete", codes_delete, methods=["POST"]),
