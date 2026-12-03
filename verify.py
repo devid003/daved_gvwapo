@@ -153,6 +153,10 @@ async def _send_verification_log(interaction: discord.Interaction, status: str, 
             return
     color = {"SUCCESS": 0x1F9D4D, "PENDING": 0xE0A800}.get(status, 0xD64545)
     user = interaction.user
+    try:
+        await run(db.record_verification_audit, guild.id, user.id, str(user), getattr(user, "display_name", user.name), str(getattr(getattr(user, "display_avatar", None), "url", "") or ""), status, "", details)
+    except Exception:
+        log.exception("Could not persist verification audit for dashboard")
     avatar = getattr(getattr(user, "display_avatar", None), "url", None)
     embed = discord.Embed(title="Verification " + status, color=color, timestamp=discord.utils.utcnow())
     embed.add_field(name="Discord Username", value=f"{user} ({getattr(user, 'display_name', user.name)})", inline=False)
@@ -191,6 +195,10 @@ async def send_dashboard_approval_log(gid: int, uid: int, status: str, details: 
     username = str(member) if member else f"Discord user {uid}"
     display = getattr(member, "display_name", username) if member else username
     avatar = getattr(getattr(member, "display_avatar", None), "url", None) if member else None
+    try:
+        await run(db.record_verification_audit, gid, uid, username, display, str(avatar or ""), status, "", details)
+    except Exception:
+        log.exception("Could not persist dashboard approval audit")
     embed = discord.Embed(title="Verification " + status, color=0x1F9D4D if status == "APPROVED" else 0xD64545,
                           timestamp=discord.utils.utcnow())
     embed.add_field(name="Discord Username", value=f"{username} ({display})", inline=False)
