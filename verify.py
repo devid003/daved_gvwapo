@@ -168,6 +168,41 @@ async def _send_verification_log(interaction: discord.Interaction, status: str, 
     except (discord.Forbidden, discord.HTTPException):
         log.exception("Could not send verifier audit event to channel %s", cid)
 
+async def send_dashboard_approval_log(gid: int, uid: int, status: str, details: str = "") -> None:
+    """Audit an admin dashboard approval with the member's Discord identity and avatar."""
+    guild = bot.get_guild(gid)
+    if guild is None:
+        return
+    cid = await run(_get_id, "vrf_log_channel", gid)
+    if not cid:
+        return
+    channel = bot.get_channel(cid)
+    if channel is None:
+        try:
+            channel = await bot.fetch_channel(cid)
+        except (discord.Forbidden, discord.HTTPException, discord.NotFound):
+            return
+    member = guild.get_member(uid)
+    if member is None:
+        try:
+            member = await guild.fetch_member(uid)
+        except (discord.NotFound, discord.HTTPException):
+            member = None
+    username = str(member) if member else f"Discord user {uid}"
+    display = getattr(member, "display_name", username) if member else username
+    avatar = getattr(getattr(member, "display_avatar", None), "url", None) if member else None
+    embed = discord.Embed(title="Verification " + status, color=0x1F9D4D if status == "APPROVED" else 0xD64545,
+                          timestamp=discord.utils.utcnow())
+    embed.add_field(name="Discord Username", value=f"{username} ({display})", inline=False)
+    embed.add_field(name="Discord ID", value=str(uid), inline=True)
+    embed.add_field(name="Profile", value=f"<@{uid}>", inline=True)
+    embed.add_field(name="Server", value=f"{guild.name} ({gid})", inline=False)
+    embed.add_field(name="Admin action / details", value=(details or "Dashboard approval")[:1000], inline=False)
+    if avatar:
+        embed.set_thumbnail(url=avatar)
+    await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+
+
 async def _notify_owner_pending(guild, member, code: str) -> None:
     """DM the owner(s) that a member redeemed and is waiting for approval."""
     if guild is None:
