@@ -5,6 +5,7 @@ import base64
 import io
 import logging
 import os
+import re
 import time
 import urllib.parse
 
@@ -159,6 +160,40 @@ class ImageBot(discord.Client):
             await invite_tracker.on_guild_join(guild)
         except Exception:
             log.exception("Could not initialize invite tracking for new server")
+
+    async def on_message(self, message: discord.Message):
+        """Audit public HTTP(S) links posted in guild messages to a configured mod log channel."""
+        if message.author.bot or message.webhook_id or not message.guild:
+            return
+        raw_urls = re.findall(r"https?://[^\\s<>]+|www\\.[^\\s<>]+", message.content or "", flags=re.IGNORECASE)
+        if not raw_urls:
+            return
+        log_channel_id = os.getenv("SHARE_LINK_LOG_CHANNEL_ID", "").strip()
+        if not log_channel_id.isdigit():
+            return
+        try:
+            log_channel = bot.get_channel(int(log_channel_id))
+            if log_channel is None:
+                log_channel = await bot.fetch_channel(int(log_channel_id))
+            # Remove query strings/fragments from the audit display to avoid
+            # accidentally logging tokens or private tracking parameters.
+            safe_urls = []
+            for raw in raw_urls[:12]:
+                candidate = raw.rstrip(".,);]}>")
+                parsed = urllib.parse.urlsplit(candidate if candidate.startswith("http") else "https://" + candidate)
+                safe_urls.append(urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", "")))
+            embed = discord.Embed(title="🔗 Link share detected", color=0x5865F2, timestamp=message.created_at)
+            embed.add_field(name="Member", value=f"{message.author} ({message.author.id})", inline=False)
+            embed.add_field(name="Server / Channel", value=f"{message.guild.name} ({message.guild.id})\\n#{getattr(message.channel, 'name', 'unknown')} ({message.channel.id})", inline=False)
+            embed.add_field(name="Detected URLs (query strings hidden)", value="\\n".join(f"• {u}" for u in safe_urls)[:1024], inline=False)
+            embed.add_field(name="Original message", value=f"[Jump to message]({message.jump_url})", inline=False)
+            await log_channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        except discord.Forbidden:
+            log.warning("Link-share audit can't send to configured log channel (Forbidden).")
+        except discord.HTTPException as exc:
+            log.warning("Link-share audit Discord API error: %s", exc)
+        except Exception:
+            log.exception("Link-share audit failed")
 
     async def on_member_join(self, member: discord.Member):
         try:
