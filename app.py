@@ -5682,15 +5682,15 @@ async def _whop_campaign_monitor():
                     reward_display = rate_text
                     budget_display = f"${remaining:,.0f}" if isinstance(remaining,(int,float)) else "Not provided"
                     body = (
-                        "━━━━━━━━━━━━━━━━━━━━━━\\n\\n"
-                        f"🎯 **Campaign:** {str(campaign.get('title','Untitled'))[:240]}\\n"
-                        f"🏢 **Brand:** {str(org.get('name') or 'Unknown')[:200]}\\n"
-                        f"💰 **Reward:** {reward_display[:200]}\\n"
-                        f"📊 **Budget Remaining:** {budget_display}\\n"
-                        f"🌐 **Platforms:** {platforms[:500]}\\n"
-                        f"🕒 **Detected:** {detected}\\n\\n"
-                        ":white_check_mark: **locate byd:** David_5522\\n\\n"
-                        f"🔗 [**VIEW CAMPAIGN**]({link})\\n\\n"
+                        "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+                        f"🎯 **Campaign:** {str(campaign.get('title','Untitled'))[:240]}\n"
+                        f"🏢 **Brand:** {str(org.get('name') or 'Unknown')[:200]}\n"
+                        f"💰 **Reward:** {reward_display[:200]}\n"
+                        f"📊 **Budget Remaining:** {budget_display}\n"
+                        f"🌐 **Platforms:** {platforms[:500]}\n"
+                        f"🕒 **Detected:** {detected}\n\n"
+                        ":white_check_mark: **locate byd:** David_5522\n\n"
+                        f"🔗 [**VIEW CAMPAIGN**]({link})\n\n"
                         "━━━━━━━━━━━━━━━━━━━━━━"
                     )
                     embed = discord.Embed(
