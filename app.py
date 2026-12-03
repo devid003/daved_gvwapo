@@ -985,6 +985,7 @@ async def uploads(request):
         servers.append({"id": s.guild_id, "name": (guild.name if guild else s.name) or "—",
                         "joined": guild is not None, "chans": chans, "options": options})
     now = upload_reports.datetime.now(upload_reports.ET)
+    us_posting = _us_posting_recommendation(now)
     ph_now = now.astimezone(upload_reports.PH)
     st = upload_reports.STATE
     ctx = {
@@ -999,6 +1000,7 @@ async def uploads(request):
         "kinds": UPLOAD_KINDS,
         "ph_now": upload_reports.fmt(ph_now, upload_reports.PH, True),
         "us_now": f"{upload_reports.fmt(now, upload_reports.ET, True)} ET",
+        "us_posting": us_posting,
         "today": ph_now.strftime("%A, %B ") + str(ph_now.day),
         "timeline": [("YouTube automation", "yt", upload_reports.timeline_rows(upload_reports.YOUTUBE, now)),
                      ("Facebook automation", "fb", upload_reports.timeline_rows(upload_reports.FACEBOOK, now))],
@@ -2561,6 +2563,36 @@ async def member_export(request):
                     headers={"Content-Disposition": f'attachment; filename="history-{safe}-{uid}.txt"'})
 
 
+
+# General US-audience posting guidance (ET; broad cross-platform windows, not guarantees).
+_US_POST_WINDOWS = ((11, 0, 13, 0, "Late morning / lunch"), (18, 0, 21, 0, "Evening"))
+def _us_posting_recommendation(now=None):
+    from zoneinfo import ZoneInfo
+    et = ZoneInfo("America/New_York")
+    ph = ZoneInfo("Asia/Manila")
+    now = now or dt.datetime.now(dt.timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=dt.timezone.utc)
+    now_et = now.astimezone(et)
+    candidates = []
+    for day_offset in range(0, 8):
+        day = now_et.date() + dt.timedelta(days=day_offset)
+        for sh, sm, eh, em, label in _US_POST_WINDOWS:
+            start = dt.datetime.combine(day, dt.time(sh, sm), tzinfo=et)
+            end = dt.datetime.combine(day, dt.time(eh, em), tzinfo=et)
+            if end <= now_et:
+                continue
+            candidates.append((start, end, label))
+    start, end, label = min(candidates, key=lambda x: x[0])
+    return {
+        "label": label,
+        "start_et": start.strftime("%a, %b %d · %I:%M %p ET"),
+        "end_et": end.strftime("%I:%M %p ET"),
+        "start_ph": start.astimezone(ph).strftime("%a, %b %d · %I:%M %p PHT"),
+        "end_ph": end.astimezone(ph).strftime("%I:%M %p PHT"),
+        "window_et": "11 AM–1 PM and 6–9 PM ET",
+    }
+
 # ---------- prompts (niche slash commands) ----------
 async def name_history_page(request):
     """Name history: every username, display name and nickname each member has used, by Discord ID."""
@@ -2585,7 +2617,9 @@ async def prompts_page(request):
     rows = await run(db.list_prompts, sel) if sel else []
     ctx = {"csrf": csrf_token(request), "flash": request.session.pop("flash", None),
            "sel": sel, "sel_label": (sel_obj["label"] if sel_obj else ""),
-           "sel_emoji": (sel_obj["emoji"] if sel_obj else ""), "rows": rows}
+           "sel_emoji": (sel_obj["emoji"] if sel_obj else ""), "rows": rows,
+           "us_posting": _us_posting_recommendation(),
+           "prompt_meta": {p.id: {"created": (p.created_at.replace(tzinfo=dt.timezone.utc) if p.created_at and p.created_at.tzinfo is None else p.created_at).astimezone(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), "best": _us_posting_recommendation(p.created_at.replace(tzinfo=dt.timezone.utc) if p.created_at and p.created_at.tzinfo is None else p.created_at)} for p in rows}}
     ctx.update(stats)
     return templates.TemplateResponse(request=request, name="prompts.html", context=ctx)
 
