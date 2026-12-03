@@ -461,7 +461,7 @@ class Setting(Base):
     """Small key/value store for bot settings (pause, intervals...)."""
     __tablename__ = "settings"
     key: Mapped[str] = mapped_column(String(50), primary_key=True)
-    value: Mapped[str] = mapped_column(String(500), default="")
+    value: Mapped[str] = mapped_column(Text, default="")
 
 
 class DenyReason(Base):
@@ -537,6 +537,13 @@ def ticket_stats(guild_id: int | None = None) -> dict:
 
 def init() -> None:
     Base.metadata.create_all(engine)
+    # Whop campaign history is a JSON array and routinely exceeds 500 chars.
+    # Widen the existing PostgreSQL column in-place; SQLite TEXT affinity is
+    # already effectively unbounded and requires no ALTER.
+    if not IS_SQLITE:
+        from sqlalchemy import text
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE settings ALTER COLUMN value TYPE TEXT USING value::text"))
 
 # Safe additive migration for existing Render PostgreSQL / SQLite databases.
 def migrate_device_check_columns() -> None:
