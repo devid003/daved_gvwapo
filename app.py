@@ -4659,6 +4659,9 @@ async def device_reset_now(request):
     if not uid:
         flash(request, "Enter a valid Discord User ID.")
         return redirect(back)
+    if gid and uid not in discord_bot.OWNER_IDS and not await run(db.is_registered_approved, gid, uid):
+        flash(request, "That member doesn't have website prompt access, so they can't be reset here.")
+        return redirect(back)
     dname = (req.discord_name if req else "") or ""
     if not dname:
         b0 = discord_bot.bot
@@ -4717,6 +4720,9 @@ async def device_reset_send_code(request):
         uid = req.discord_id if req else 0
     if not uid:
         flash(request, "Enter a valid Discord User ID.")
+        return redirect(back)
+    if gid and uid not in discord_bot.OWNER_IDS and not await run(db.is_registered_approved, gid, uid):
+        flash(request, "That member doesn't have website prompt access, so no reset code was sent.")
         return redirect(back)
     username = await run(db.resolve_web_user_for_discord, uid, (req.discord_name if req else ""))
     if username:
