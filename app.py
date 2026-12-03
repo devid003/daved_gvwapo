@@ -352,6 +352,7 @@ async def index(request):
         "ticket_counts": ticket_counts,
         "maintenance": await run(db.get_setting, "site_maintenance", "0") == "1",
         "whop_alert_channel": (await run(db.get_setting, "whop_alert_channel_id", "")) or os.getenv("WHOP_ALERT_CHANNEL_ID", ""),
+        "whop_campaign_history": json.loads(await run(db.get_setting, "whop_campaign_history", "[]") or "[]"),
     }
     return templates.TemplateResponse(request=request, name="index.html", context=ctx)
 
@@ -5701,6 +5702,24 @@ async def _whop_campaign_monitor():
                     )
                     embed.set_footer(text="📡 Syndicate Campaign Monitor • Automatic campaign detection enabled.")
                     await channel.send(embed=embed)
+                    # Keep a dashboard-visible persistent campaign history (newest first).
+                    history_raw = await run(db.get_setting, "whop_campaign_history", "[]")
+                    try:
+                        history = json.loads(history_raw or "[]")
+                        if not isinstance(history, list): history = []
+                    except Exception:
+                        history = []
+                    history.insert(0, {
+                        "id": str(campaign.get("id")),
+                        "title": str(campaign.get("title") or "Untitled")[:240],
+                        "brand": str(org.get("name") or "Unknown")[:200],
+                        "reward": reward_display[:200],
+                        "budget": budget_display,
+                        "platforms": platforms[:500],
+                        "link": link,
+                        "detected": dt.datetime.now(dt.timezone.utc).isoformat(),
+                    })
+                    await run(db.set_setting, "whop_campaign_history", json.dumps(history[:100], ensure_ascii=False))
                     known.add(str(campaign["id"]))
                 known.update(ids)
             # Keep a bounded persistent dedupe set across restarts/deploys.
