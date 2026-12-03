@@ -5654,6 +5654,7 @@ app = Starlette(
         Route("/members", members_page),
         Route("/member", member_history),
         Route("/member/warn", member_warn, methods=["POST"]),
+        Route("/member/ban", member_ban, methods=["POST"]),
         Route("/member/unwarn", member_unwarn, methods=["POST"]),
         Route("/member/export", member_export),
         Route("/name-history", name_history_page),
