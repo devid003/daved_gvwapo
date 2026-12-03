@@ -5888,7 +5888,11 @@ async def _whop_campaign_monitor():
                                 active_members[member.id] = member
                     ordered_members = sorted(active_members.values(), key=lambda m: (redeemed_map.get(m.id, 10**9), m.id))
                     for sequential_id, member in enumerate(ordered_members, start=1):
-                        roster.append(f"• {member.display_name} ID{sequential_id:04d} — ID #{sequential_id}")
+                        # Discord nicknames may already contain a trailing ID token.
+                        # Strip repeated ID#### suffixes before adding the canonical report ID.
+                        display_name = str(member.display_name or member.name).strip()
+                        display_name = re.sub(r"(?:\s+ID\d{4})+$", "", display_name, flags=re.IGNORECASE).strip()
+                        roster.append(f"• {display_name} ID{sequential_id:04d} — ID #{sequential_id}")
                     roster_text = "\\n".join(roster[:35]) if roster else "No active redeemed members found."
                 except Exception:
                     log.exception("Active redeemed-ID roster generation failed")
