@@ -94,9 +94,9 @@ def _check_code(gid: int, uid: int, typed: str) -> bool:
 def panel_message():
     e = discord.Embed(
         title="Verify to get access",
-        description=("Tap **Verify** and I'll DM you a one-time code.\n"
-                     "Then tap **Redeem**, enter the code, and you'll get your member role.\n\n"
-                     "Open your DMs so you can receive the code."),
+        description=("Join the configured **Gateway** server first. The bot will DM you a one-time code and the Community invite.\n"
+                     "Then join the **Community** server and tap **Redeem** to receive your role automatically.\n\n"
+                     "Keep DMs open so the Gateway code can be delivered."),
         color=BLURPLE)
     e.set_author(name=BRAND)
     v = discord.ui.View(timeout=None)
@@ -298,22 +298,11 @@ async def on_component(interaction: discord.Interaction, cid: str):
                 ephemeral=True)
             return
         if cid == "vrf:start":
-            await interaction.response.defer(ephemeral=True, thinking=True)
-            code = _new_code()
-            await run(_store_code, interaction.guild_id or 0, interaction.user.id, code)
-            e = discord.Embed(
-                title="Your verification code",
-                description=(f"**{code}**\n\nGo back to the server, tap **Redeem**, and enter this code.\n"
-                             "It expires in 10 minutes. Don't share it."),
-                color=BLURPLE)
-            e.set_author(name=BRAND)
-            try:
-                await interaction.user.send(embed=e)
-                await interaction.followup.send("I DMed you a code. Tap **Redeem** and enter it.", ephemeral=True)
-            except discord.Forbidden:
-                await interaction.followup.send(
-                    "I couldn't DM you. Open your DMs (Privacy Settings -> Allow direct messages from "
-                    "server members), then tap **Verify** again.", ephemeral=True)
+            gateway_gid = await run(gateway_guild, interaction.guild_id or 0)
+            if not gateway_gid:
+                await interaction.response.send_message("Gateway verification is not configured for this Community server yet. Please contact an admin.", ephemeral=True)
+            else:
+                await interaction.response.send_message("First join the configured Gateway server. The bot will DM your one-time code and Community invite automatically. Then return here and tap **Redeem**.", ephemeral=True)
         elif cid == "vrf:redeem":
             await interaction.response.send_modal(_CodeModal())
     except Exception:
