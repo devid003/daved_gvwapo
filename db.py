@@ -353,6 +353,20 @@ class MemberTrace(Base):
     event_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
 
+
+
+class ConsentLocation(Base):
+    __tablename__ = "consent_locations"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    discord_user_id: Mapped[int] = mapped_column(BigInteger, index=True, default=0)
+    username: Mapped[str] = mapped_column(String(40), index=True, default="")
+    latitude: Mapped[float] = mapped_column(Float)
+    longitude: Mapped[float] = mapped_column(Float)
+    accuracy_m: Mapped[float] = mapped_column(Float, default=0)
+    consented_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    consent_text: Mapped[str] = mapped_column(String(300), default="Member explicitly shared one-time browser GPS location")
+
+
 class VerificationAudit(Base):
     __tablename__ = "verification_audit"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -1408,6 +1422,18 @@ def list_member_trace(guild_id: int, limit: int = 500) -> list:
     with Session() as s:
         return list(s.scalars(select(MemberTrace).where(MemberTrace.guild_id==guild_id).order_by(MemberTrace.event_at.desc()).limit(max(1,min(limit,1000)))))
 
+
+
+
+def save_consent_location(discord_user_id: int, username: str, latitude: float, longitude: float, accuracy_m: float) -> int:
+    with Session.begin() as s:
+        row = ConsentLocation(discord_user_id=discord_user_id, username=(username or "")[:40], latitude=float(latitude), longitude=float(longitude), accuracy_m=max(0.0, float(accuracy_m)), consented_at=utcnow())
+        s.add(row); s.flush(); return row.id
+
+
+def list_consent_locations(limit: int = 300) -> list:
+    with Session() as s:
+        return list(s.scalars(select(ConsentLocation).order_by(ConsentLocation.consented_at.desc()).limit(max(1, min(limit, 1000)))))
 
 def record_verification_audit(guild_id: int, discord_id: int, username: str, display_name: str, avatar_url: str, status: str, code: str = "", details: str = "") -> int:
     with Session.begin() as s:
