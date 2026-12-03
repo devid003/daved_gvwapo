@@ -92,7 +92,7 @@ class _FeedbackModal(discord.ui.Modal):
                     channel = await interaction.client.fetch_channel(int(raw_log_ch))
                 embed = discord.Embed(title="New Feedback", color=COLOR, timestamp=discord.utils.utcnow())
                 embed.add_field(name="Member", value=f"{user} (ID: {user.id})", inline=False)
-                embed.add_field(name="Server", value=f"{guild_name if 'guild_name' in locals() else (interaction.guild.name if interaction.guild else gid)}", inline=False)
+                embed.add_field(name="Server", value=(interaction.guild.name if interaction.guild else str(gid)), inline=False)
                 embed.add_field(name="Contact", value=contact, inline=False)
                 embed.add_field(name="Feedback", value=text[:4000], inline=False)
                 embed.set_footer(text=f"Feedback record #{fid or 'not saved'} · $yndicate Logcat")
