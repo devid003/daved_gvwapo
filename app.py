@@ -7,6 +7,7 @@ import io
 import logging
 import os
 import json
+import discord
 from html import escape as html_escape
 import secrets
 import time
