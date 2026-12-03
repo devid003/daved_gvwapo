@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Commands{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Commands</h1><p>Manage command-related features from the website dashboard. No Discord-side configuration required.</p></div></div>
+<div class="grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px">
+  {% for title,desc,url,tag in [
+    ("Prompt Library","Manage prompt categories, prompts, enable/disable, and access.","/prompts","Prompt management"),
+    ("Prompt Activity Log","Review prompt activity and usage records.","/prompt-log","Audit"),
+    ("Daily Word","Configure and manage daily-word content and delivery.","/daily","Schedule / content"),
+    ("Video Library","Manage video entries, resources, and member settings.","/videos","Video commands"),
+    ("Auto Edit","Open the website-based auto-edit workflow.","/autoedit","Media workflow"),
+    ("Viewers","Review viewer activity and feedback.","/viewers","Activity"),
+    ("Upload Times","Configure posting-time recommendations and reports.","/uploads","Publishing")
+  ] %}
+  <section class="panel"><div class="panel-head"><div><h2>{{ title }}</h2><p>{{ tag }}</p></div></div><div class="panel-body"><p class="muted">{{ desc }}</p><a class="btn primary" href="{{ url }}">Open settings</a></div></section>
+  {% endfor %}
+</div>
+{% endblock %}
