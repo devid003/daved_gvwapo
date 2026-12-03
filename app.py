@@ -2341,7 +2341,12 @@ class AdminPath:
             return await self.app(scope, receive, send)
         pre = "/" + ADMIN_PATH
         host = dict(scope.get("headers") or []).get(b"host", b"").decode().split(":")[0].lower()
-        if (path == pre or path.startswith(pre + "/")) and (not ADMIN_HOSTS or host in ADMIN_HOSTS):
+        path = path.rstrip("/") or "/"
+        # Normalize URL path shape; the secret itself remains case-sensitive.
+        if path == pre or path.startswith(pre + "/"):
+            if ADMIN_HOSTS and host not in ADMIN_HOSTS:
+                log.warning("AdminPath denied host=%r path_prefix_match=true; check ADMIN_HOSTS against Render/custom domain.", host)
+                return await self._send(send, 404, _plain_page("Not found", "This page doesn't exist."))
             inner = path[len(pre):] or "/"
             scope = dict(scope, path=inner, raw_path=inner.encode())
             return await self.app(scope, receive, self._rewriter(send, pre.encode()))
