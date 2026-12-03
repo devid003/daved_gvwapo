@@ -38,11 +38,12 @@
       </label>
     </form>
     {% endif %}
-    <p class="muted small" style="margin:0 0 12px">Enable Developer Mode in Discord, then right-click a channel and choose <b>Copy ID</b>.</p>
+    <p class="muted small" style="margin:0 0 12px">Enable Developer Mode in Discord, then right-click a channel and choose <b>Copy ID</b>.</p><p class="muted small" style="margin:0 0 12px">Set a separate <b>Feedback Logcat channel ID</b> above. Every submitted Discord feedback will be posted there as an audit embed. Leave it blank to disable Logcat posting. You choose the channel; the bot needs View Channel and Send Messages.</p>
     <form method="post" action="/feedback/save" style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:end">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="guild_id" value="{{ gid }}">
       <label class="field" style="margin:0">Panel channel ID<input type="text" name="channel" value="{{ channel }}" placeholder="Where the Send feedback panel is posted" inputmode="numeric"></label>
+      <label class="field" style="margin:0">Feedback Logcat channel ID<input type="text" name="log_channel" value="{{ log_channel }}" placeholder="Channel ID where every feedback is logged" inputmode="numeric"></label>
       <button class="btn primary">Save</button>
     </form>
     <form method="post" action="/feedback/panel" class="row" style="gap:10px;margin-top:14px">
