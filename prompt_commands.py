@@ -106,6 +106,10 @@ async def _weblogin_reply(gid: int, user) -> dict:
     if user.id not in OWNER_IDS and not await run(db.is_registered_approved, gid, user.id):
         return {"content": "You need to unlock access first. Tap **Get prompt access** and enter the code the admin "
                            "gave you, then tap **Open tutorials** again."}
+    existing = await run(db.get_web_user_by_discord, user.id)
+    if existing is not None and getattr(existing, "active", True):
+        return {"content": "✅ You already have a Tutorials account.\\nYour account is already registered. Please log in instead.\\n\\n🔗 " + (f"{security.PUBLIC_URL}/login" if security.PUBLIC_URL else "Open the tutorials login page.")}
+
     code = await run(security.new_web_signup_code_sync, user.id, str(user))
     if not security.PUBLIC_URL:
         return {"content": f"Your signup code: **{code}**. Use it on the website's /join page."}
