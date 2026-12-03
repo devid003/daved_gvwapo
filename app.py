@@ -5624,7 +5624,7 @@ async def member_delete(request):
 
 
 # Whop Content Rewards campaign monitor (public listing feed; no account credentials required).
-WHOP_CAMPAIGN_FEED = os.getenv("WHOP_CAMPAIGN_FEED_URL", "https://whop-scraper.omkar.cloud/whop/campaigns/list?sort=newest&page=1").strip()
+WHOP_CAMPAIGN_FEED = os.getenv("WHOP_CAMPAIGN_FEED_URL", "https://whop-scraper.omkar.cloud/campaigns/list?sort=newest&page=1").strip()
 
 async def whop_alerts_save(request):
     form, resp = await guarded_post(request)
@@ -5688,8 +5688,8 @@ async def _whop_campaign_monitor():
                         detail = exc.read(1200).decode("utf-8", "replace")
                     except Exception:
                         pass
-                    if exc.code == 401 and not api_key:
-                        raise RuntimeError("Scraper provider requires an API key. Set WHOP_SCRAPER_API_KEY in Render Environment (Omkar Cloud API-Key).") from exc
+                    if exc.code == 401:
+                        raise RuntimeError("Campaign feed returned HTTP 401 Unauthorized. Verify WHOP_CAMPAIGN_FEED_URL points to the documented public /campaigns/list endpoint; if the provider now requires authentication, use its provider-issued key, not WHOP_API_KEY.") from exc
                     raise RuntimeError(f"Scraper provider HTTP {exc.code}: {detail[:500]}") from exc
             payload = await run(fetch_feed)
             campaigns = payload.get("results", []) if isinstance(payload, dict) else (payload if isinstance(payload, list) else [])
