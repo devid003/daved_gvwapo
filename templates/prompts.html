@@ -36,6 +36,7 @@
   <div><h1>Prompts</h1><p>Manage the prompt collections used by the website Prompt Library. Members generate and download watermarked prompts directly from the site.</p></div>
 </div>
 {% if flash %}<div class="flash" role="status">{{ flash }}</div>{% endif %}
+<section class="panel"><div class="panel-head"><div><h2>🇺🇸 US Audience — Best Posting Time</h2><p>Broad cross-platform starting windows; audience analytics and platform can shift the ideal time.</p></div><span class="badge live">Auto-updated</span></div><div class="panel-body"><b>Next suggested window: {{ us_posting.label }}</b><p style="margin:6px 0">🇺🇸 {{ us_posting.start_et }} – {{ us_posting.end_et }}<br>🇵🇭 {{ us_posting.start_ph }} – {{ us_posting.end_ph }}</p><p class="muted small">General windows: {{ us_posting.window_et }}. Each prompt row also shows its saved/added timestamp and next recommendation.</p></div></section>
 <section class="panel">
   <div class="panel-head" style="border-bottom:0">
     <div><h2>Prompt overview</h2><p>Live counts and usage across all niches.</p></div>
@@ -97,7 +98,7 @@
   <div class="prow">
     <div class="pmeta">
       <span class="badge {{ 'live' if p.active else 'off' }}">{{ 'Active' if p.active else 'Off' }}</span>
-      <span class="mono small">#{{ p.id }}</span>
+      <span class="mono small">#{{ p.id }}</span><span class="muted small">Added {{ prompt_meta[p.id].created }} · Suggested {{ prompt_meta[p.id].best.start_et }} ({{ prompt_meta[p.id].best.start_ph }})</span>
       <div style="margin-left:auto" class="row">
         <form method="post" action="/prompts/toggle" class="inline">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ p.id }}"><input type="hidden" name="niche" value="{{ sel }}">
