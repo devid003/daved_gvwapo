@@ -94,8 +94,8 @@ def _check_code(gid: int, uid: int, typed: str) -> bool:
 def panel_message():
     e = discord.Embed(
         title="Verify to get access",
-        description=("Join the configured **Gateway** server first. The bot will DM you a one-time code and the Community invite.\n"
-                     "Then join the **Community** server and tap **Redeem** to receive your role automatically.\n\n"
+        description=("Tap **Verify** to receive your one-time code by DM.\n"
+                     "Then tap **Redeem** and enter the code to receive your role automatically.\n\n"
                      "Keep DMs open so the code can be delivered."),
         color=BLURPLE)
     e.set_author(name=BRAND)
@@ -303,7 +303,7 @@ async def on_component(interaction: discord.Interaction, cid: str):
             try:
                 embed = discord.Embed(
                     title="Your one-time verification code",
-                    description=f"Code: **{code}**\\n\\nReturn to this server and tap **Redeem**. Enter this code to receive the configured role. It expires in 10 minutes.",
+                    description=f"Code: **{code}**\n\nReturn to this server and tap **Redeem**. Enter this code to receive the configured role. It expires in 10 minutes.",
                     color=BLURPLE)
                 embed.set_author(name=BRAND)
                 await interaction.user.send(embed=embed)
