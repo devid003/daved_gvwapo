@@ -369,7 +369,8 @@ async def whop_campaigns_page(request):
     channel = (await run(db.get_setting, "whop_alert_channel_id", "")) or os.getenv("WHOP_ALERT_CHANNEL_ID", "")
     return templates.TemplateResponse(request=request, name="whop.html", context={
         "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
-        "whop_alert_channel": channel, "whop_campaign_history": history,\n        "whop_monitor_status": {**_WHOP_MONITOR_STATUS, "last_poll_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_poll"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_poll") else "Never"), "last_success_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_success"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_success") else "Never")}, "whop_monitor_poll_seconds": max(180, int(os.getenv("WHOP_ALERT_POLL_SECONDS", "300"))),
+        "whop_alert_channel": channel, "whop_campaign_history": history,
+        "whop_monitor_status": {**_WHOP_MONITOR_STATUS, "last_poll_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_poll"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_poll") else "Never"), "last_success_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_success"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_success") else "Never")}, "whop_monitor_poll_seconds": max(180, int(os.getenv("WHOP_ALERT_POLL_SECONDS", "300"))),
         "nav_path": "/whop-campaigns",
     })
 
