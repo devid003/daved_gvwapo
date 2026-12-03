@@ -129,14 +129,14 @@ class _CodeModal(discord.ui.Modal):
         ok_grant, detail = await grant_and_clear(community_gid, interaction.user.id)
         if ok_grant:
             await interaction.followup.send("Verification complete. Your configured role has been granted!", ephemeral=True)
-            await _send_verification_log(interaction, "SUCCESS", f"Matched code: `{typed}` · One-time code redeemed - {detail}.")
+            await _send_verification_log(interaction, "SUCCESS", f"Matched code: `{typed}` · One-time code redeemed - {detail}.", code=typed)
         else:
             await run(_store_code, community_gid, interaction.user.id, typed, GATE_CODE_TTL)
             await interaction.followup.send("Code is valid, but role grant failed. Admin must fix the role/bot permissions; your code is preserved for retry.", ephemeral=True)
             await _send_verification_log(interaction, "FAILED", f"Role grant failed - {detail}.")
 
 
-async def _send_verification_log(interaction: discord.Interaction, status: str, details: str) -> None:
+async def _send_verification_log(interaction: discord.Interaction, status: str, details: str, code: str = "") -> None:
     """Send a redemption audit event to the dashboard-configured channel."""
     guild = interaction.guild
     if guild is None:
@@ -154,7 +154,7 @@ async def _send_verification_log(interaction: discord.Interaction, status: str, 
     color = {"SUCCESS": 0x1F9D4D, "PENDING": 0xE0A800}.get(status, 0xD64545)
     user = interaction.user
     try:
-        await run(db.record_verification_audit, guild.id, user.id, str(user), getattr(user, "display_name", user.name), str(getattr(getattr(user, "display_avatar", None), "url", "") or ""), status, "", details)
+        await run(db.record_verification_audit, guild.id, user.id, str(user), getattr(user, "display_name", user.name), str(getattr(getattr(user, "display_avatar", None), "url", "") or ""), status, code, details)
     except Exception:
         log.exception("Could not persist verification audit for dashboard")
     avatar = getattr(getattr(user, "display_avatar", None), "url", None)
