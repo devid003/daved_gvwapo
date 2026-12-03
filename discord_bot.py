@@ -162,10 +162,22 @@ class ImageBot(discord.Client):
 
     async def on_member_join(self, member: discord.Member):
         try:
+            await asyncio.to_thread(db.record_member_trace, member.guild.id, member.id, str(member),
+                member.display_name, str(member.display_avatar.url), "JOIN", member.created_at, member.joined_at)
+        except Exception:
+            log.exception("Could not persist member JOIN trace")
+        try:
             import invite_tracker
             await invite_tracker.on_member_join(member)
         except Exception:
             log.exception("Could not record invite attribution for member join")
+
+    async def on_member_remove(self, member: discord.Member):
+        try:
+            await asyncio.to_thread(db.record_member_trace, member.guild.id, member.id, str(member),
+                member.display_name, str(member.display_avatar.url), "LEAVE", member.created_at, member.joined_at)
+        except Exception:
+            log.exception("Could not persist member LEAVE trace")
 
     async def on_invite_create(self, invite: discord.Invite):
         try:
