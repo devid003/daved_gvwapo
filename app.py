@@ -6,6 +6,7 @@ import hmac
 import io
 import logging
 import os
+import re
 import json
 import discord
 from html import escape as html_escape
