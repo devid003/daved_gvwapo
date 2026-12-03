@@ -5672,6 +5672,7 @@ async def _whop_campaign_monitor():
     known = {str(item.get("id")) for item in delivered_history if isinstance(item, dict) and item.get("id")}
     await run(db.set_setting, "whop_campaign_ids", ",".join(known))
     initialized = True
+    snapshot_sent = False
     log.info("Whop monitor initialized with %d previously delivered campaign IDs.", len(known))
     while True:
         try:
@@ -5698,10 +5699,25 @@ async def _whop_campaign_monitor():
                 log.info("Whop monitor has %d campaigns pending Discord report.", len(fresh))
             fresh.sort(key=lambda x: str(x.get("listed_at") or x.get("created_at") or ""))
             channel = None
-            if fresh and channel_id:
+            if channel_id:
                 channel = discord_bot.bot.get_channel(channel_id)
                 if channel is None:
                     channel = await discord_bot.bot.fetch_channel(channel_id)
+            # Send a one-time current-campaign snapshot after startup, even when
+            # every item is already in delivery history. This satisfies "report now".
+            if channel is not None and active and not snapshot_sent:
+                latest = sorted(active, key=lambda x: str(x.get("listed_at") or x.get("created_at") or ""), reverse=True)[:5]
+                lines = []
+                for item in latest:
+                    org_name = (item.get("organization") or {}).get("name") or "Unknown brand"
+                    title = str(item.get("title") or "Untitled campaign")[:180]
+                    item_link = str(item.get("link") or "https://contentrewards.com/")
+                    lines.append(f"• **{title}** — {org_name}\n  [View campaign]({item_link})")
+                snapshot = discord.Embed(title="📣 WHOP CAMPAIGNS — CURRENT / LATEST", description="\n".join(lines)[:4000], color=0x5865F2, timestamp=dt.datetime.now(dt.timezone.utc))
+                snapshot.set_footer(text=f"Syndicate Campaign Monitor • Current active listings: {len(active)}")
+                await channel.send(embed=snapshot)
+                snapshot_sent = True
+                log.info("Whop latest-campaign snapshot sent: count=%d channel=%s", len(latest), channel_id)
             if fresh and not channel_id:
                 log.warning("Whop found %d unreported campaigns, but no alert channel is configured.", len(fresh))
             for campaign in (fresh[:30] if channel is not None else []):
