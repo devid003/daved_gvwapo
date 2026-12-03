@@ -184,8 +184,22 @@ async def _notify_owner(guild, member, got_role: bool) -> None:
 
 
 # ------------------------- dispatch (called from prompt_commands.on_interaction for "vrf:" ids) -------------------------
+async def _already_verified(interaction: discord.Interaction) -> bool:
+    """True if the member already has the configured verification role."""
+    rid = await run(role_id, interaction.guild_id or 0)
+    if not rid:
+        return False
+    roles = getattr(interaction.user, "roles", [])
+    return any(getattr(r, "id", 0) == rid for r in roles)
+
+
 async def on_component(interaction: discord.Interaction, cid: str):
     try:
+        if cid in ("vrf:start", "vrf:redeem") and await _already_verified(interaction):
+            await interaction.response.send_message(
+                "You cannot generate a code because you already have the role now - you're verified.",
+                ephemeral=True)
+            return
         if cid == "vrf:start":
             await interaction.response.defer(ephemeral=True, thinking=True)
             code = _new_code()
