@@ -1195,6 +1195,7 @@ async def invites_page(request):
         "interval_minutes": await run(db.get_setting, f"top_invites_interval:{gid}", "60") if gid else "60",
         "enabled": await run(db.get_setting, f"top_invites_on:{gid}", "0") == "1" if gid else False,
         "rows": rows, "online": _bot_online(), "nav_path": "/invites", "tz": TZ_LABEL,
+        "diagnostic": invite_tracker.diagnostic(guild) if guild else None,
     }
     return templates.TemplateResponse(request=request, name="invites.html", context=ctx)
 
@@ -1237,6 +1238,19 @@ async def invites_save(request):
     await run(db.set_setting, f"top_invites_on:{gid}", enabled)
     await run(db.set_setting, f"top_invites_last_sent:{gid}", "0")
     flash(request, "Top Inviters settings saved." if enabled == "1" else "Top Inviters notifications are disabled; settings saved.")
+    return redirect(f"/invites?guild_id={gid}")
+
+
+async def invites_sync(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid, guild = await _approved_guild(form)
+    if gid is None or guild is None:
+        flash(request, "Selected server is not approved or bot is not online in it.")
+        return redirect("/invites")
+    ok, message = await invite_tracker.manual_sync(guild)
+    flash(request, message)
     return redirect(f"/invites?guild_id={gid}")
 
 
@@ -5883,6 +5897,7 @@ app = Starlette(
         Route("/antinuke/save", antinuke_save, methods=["POST"]),
         Route("/invites", invites_page),
         Route("/invites/save", invites_save, methods=["POST"]),
+        Route("/invites/sync", invites_sync, methods=["POST"]),
         Route("/links", links_page),
         Route("/links/save", links_save, methods=["POST"]),
         Route("/links/invites", links_invites, methods=["POST"]),
