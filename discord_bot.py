@@ -304,7 +304,12 @@ async def redeem_id_enforcement():
             redeem_rows = await run(db.list_redeem_logs, guild.id, 1000)
             redeemed = {int(r.user_id) for r in redeem_rows if int(getattr(r, "member_number", 0) or 0) > 0}
             for member in list(guild.members):
-                if member.bot or member.id in OWNER_IDS or member.id in redeemed:
+                if member.bot or member.id in OWNER_IDS:
+                    continue
+                # A correctly tagged server nickname (e.g. "Alex ID0027") is
+                # accepted as an ID key even if historical redeem logs are absent.
+                has_id_tag = bool(__import__("re").search(r"\\bID\\s*0*\\d{1,}\b", member.display_name, __import__("re").IGNORECASE))
+                if member.id in redeemed or has_id_tag:
                     continue
                 joined = member.joined_at
                 if not joined:
