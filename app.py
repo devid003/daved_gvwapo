@@ -621,6 +621,7 @@ async def verifier_page(request):
         "gateway": await run(db.get_setting, f"vrf_gateway:{gid}", "") if gid else "",
         "invite": await run(db.get_setting, f"vrf_invite:{gid}", "") if gid else "",
         "panel_posted": bool(await run(db.get_setting, f"vrf_panel_msg:{gid}", "")) if gid else False,
+        "audit_rows": await run(db.list_verification_audit, gid, 100) if gid else [],
         "nav_path": "/verify",
     })
 
