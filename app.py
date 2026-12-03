@@ -2072,6 +2072,7 @@ async def ip_lookup(request):
         return JSONResponse({"ok": False, "error": "Authentication required"}, status_code=401)
     import ipaddress
     import urllib.request
+    import urllib.error
 
     raw = str(request.query_params.get("ip", "")).strip()
     try:
@@ -5673,9 +5674,23 @@ async def _whop_campaign_monitor():
             if not channel_id:
                 log.warning("Whop monitor has no destination channel (dashboard setting and WHOP_ALERT_CHANNEL_ID are empty).")
             def fetch_feed():
-                req = urllib.request.Request(WHOP_CAMPAIGN_FEED, headers={"User-Agent":"SyndicateWhopCampaignMonitor/1.0","Accept":"application/json"})
-                with urllib.request.urlopen(req, timeout=20) as resp:
-                    return json.loads(resp.read(2_000_000).decode("utf-8"))
+                headers = {"User-Agent": "SyndicateWhopCampaignMonitor/1.0", "Accept": "application/json"}
+                api_key = os.getenv("WHOP_SCRAPER_API_KEY", "").strip()
+                if api_key:
+                    headers["API-Key"] = api_key
+                req = urllib.request.Request(WHOP_CAMPAIGN_FEED, headers=headers)
+                try:
+                    with urllib.request.urlopen(req, timeout=25) as resp:
+                        return json.loads(resp.read(2_000_000).decode("utf-8"))
+                except urllib.error.HTTPError as exc:
+                    detail = ""
+                    try:
+                        detail = exc.read(1200).decode("utf-8", "replace")
+                    except Exception:
+                        pass
+                    if exc.code == 401 and not api_key:
+                        raise RuntimeError("Scraper provider requires an API key. Set WHOP_SCRAPER_API_KEY in Render Environment (Omkar Cloud API-Key).") from exc
+                    raise RuntimeError(f"Scraper provider HTTP {exc.code}: {detail[:500]}") from exc
             payload = await run(fetch_feed)
             campaigns = payload.get("results", []) if isinstance(payload, dict) else (payload if isinstance(payload, list) else [])
             if not isinstance(campaigns, list):
