@@ -129,14 +129,18 @@ class _CodeModal(discord.ui.Modal):
                 ephemeral=True)
             await _send_verification_log(interaction, "FAILED", "Invalid, expired, or account-mismatched code.")
             return
-        # Code is valid: queue the member for manual approval instead of granting the role now.
-        await run(db.add_pending_verification, target, interaction.user.id,
-                  str(interaction.user), typed)
-        await interaction.followup.send(
-            "Code accepted! You're now waiting for admin approval. You'll get access as soon as you're approved.",
-            ephemeral=True)
-        await _send_verification_log(interaction, "PENDING", f"Code {typed} redeemed - waiting for approval.")
-        await _notify_owner_pending(interaction.guild, interaction.user, typed)
+        # Code is valid - the code itself is the approval, so grant access right away. No second step.
+        ok_grant, detail = await grant_and_clear(target, interaction.user.id)
+        if ok_grant:
+            await interaction.followup.send(
+                "Verified! You now have access in the community. Welcome!", ephemeral=True)
+            await _send_verification_log(interaction, "SUCCESS", f"Code {typed} redeemed - {detail}.")
+        else:
+            await interaction.followup.send(
+                "Your code is valid, but I couldn't finish giving you the role automatically. "
+                "Make sure you've already joined the community server with the invite I DMed you, then tap "
+                f"Redeem again. If it still fails, message the admin. (Details: {detail})", ephemeral=True)
+            await _send_verification_log(interaction, "FAILED", f"Code {typed} redeemed but grant failed - {detail}.")
 
 
 async def _send_verification_log(interaction: discord.Interaction, status: str, details: str) -> None:

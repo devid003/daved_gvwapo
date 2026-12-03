@@ -2218,6 +2218,7 @@ async def security_page_v2(request):
             "tag_ban_tags": await run(db.get_setting, f"tag_ban_tags:{s.guild_id}", ""),
             "tag_ban_action": await run(db.get_setting, f"tag_ban_action:{s.guild_id}", "kick"),
             "tag_ban_dm": await run(db.get_setting, f"tag_ban_dm:{s.guild_id}", "You have been removed from {server} because your Discord Server Tag ({tag}) is not allowed."),
+            "is_gateway": bool(await run(db.get_setting, f"vrf_gatecom:{s.guild_id}", "")),
         })
     ctx = await _security_lists(request)
     ctx.update({
