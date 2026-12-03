@@ -13,15 +13,48 @@ log = logging.getLogger("invite_tracker")
 run = asyncio.to_thread
 _invite_cache: dict[int, dict[str, tuple[int, int]]] = {}
 _guild_locks: dict[int, asyncio.Lock] = {}
+_sync_status: dict[int, dict] = {}
 
 
 async def _fetch_invites(guild: discord.Guild):
     try:
         invites = await guild.invites()
-    except (discord.Forbidden, discord.HTTPException):
-        log.warning("Cannot read invites for %s (%s); grant Manage Server to the bot.", guild.name, guild.id)
+    except discord.Forbidden:
+        _sync_status[guild.id] = {"ok": False, "message": "Discord denied invite-list access. Grant the bot Manage Server permission.", "at": time.time()}
+        log.warning("Forbidden reading invites for %s (%s)", guild.name, guild.id)
         return None
-    return {i.code: (int(i.uses or 0), int(i.inviter.id)) for i in invites if i.inviter}
+    except discord.HTTPException as exc:
+        _sync_status[guild.id] = {"ok": False, "message": f"Discord API error while fetching invites (HTTP {exc.status}).", "at": time.time()}
+        log.warning("Invite fetch failed for %s (%s): %s", guild.name, guild.id, exc)
+        return None
+    result = {i.code: (int(i.uses or 0), int(i.inviter.id)) for i in invites if i.inviter}
+    _sync_status[guild.id] = {"ok": True, "message": f"Discord invite API reachable; {len(result)} attributable invite(s) loaded.", "at": time.time()}
+    return result
+
+
+async def manual_sync(guild: discord.Guild):
+    """Refresh baseline without falsely crediting historical invite uses."""
+    lock = _guild_locks.setdefault(guild.id, asyncio.Lock())
+    async with lock:
+        snapshot = await _fetch_invites(guild)
+        if snapshot is None:
+            return False, _sync_status.get(guild.id, {}).get("message", "Invite fetch failed.")
+        _invite_cache[guild.id] = snapshot
+        return True, f"Baseline synced: {len(snapshot)} invite(s). New joins will be attributed; past joins are not retroactive."
+
+
+def diagnostic(guild: discord.Guild):
+    me = guild.me
+    perms = me.guild_permissions if me else None
+    state = _sync_status.get(guild.id, {})
+    return {
+        "manage_guild": bool(perms and perms.manage_guild),
+        "invites_intent": bool(bot.intents.invites),
+        "cached": guild.id in _invite_cache,
+        "api_ok": state.get("ok"),
+        "message": state.get("message", "No successful invite fetch recorded yet; use Manual Sync."),
+        "last_sync": state.get("at"),
+    }
 
 
 async def _prime_guild(guild: discord.Guild):
