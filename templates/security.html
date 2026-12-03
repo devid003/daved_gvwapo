@@ -79,8 +79,8 @@
           <select name="action"><option value="kick"{{ ' selected' if s.tag_ban_action == 'kick' }}>Kick member</option><option value="ban"{{ ' selected' if s.tag_ban_action == 'ban' }}>Ban member</option></select>
         </label>
         <label class="tagban-field">Blocked Server Tags <span class="tagban-hint">One per line or comma-separated</span>
-          <textarea name="tags" rows="4" maxlength="2000" placeholder="PLA&#10;ANOTHER TAG">{{ s.tag_ban_tags }}</textarea>
-          <small>Exact matches only. Example: PLA</small>
+          <textarea name="tags" rows="4" maxlength="2000" placeholder="PLA&#10;ANOTHER TAG&#10;THIRD TAG">{{ s.tag_ban_tags }}</textarea>
+          <small>Each entry is checked individually (case-insensitive exact match). One tag per line or comma-separated; a match on any listed tag triggers the selected action.</small>
         </label>
         <label class="tagban-field tagban-dm">DM message sent to matched members
           <textarea name="dm" rows="4" maxlength="1000">{{ s.tag_ban_dm }}</textarea>
