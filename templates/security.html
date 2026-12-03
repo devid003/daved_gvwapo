@@ -65,33 +65,49 @@
   </div>
 </section>
 
-<section class="panel">
-  <div class="panel-head"><div><h2>TAG BAN — Auto Ban by Discord Server Tag</h2><p>Automatically ban a new member if their Discord Server Tag exactly matches one of your blocked tags. Settings are separate for each server. (Gateway/verifier servers are not shown here.)</p></div></div>
+<section class="panel tagban-panel">
+  <div class="panel-head"><div><h2>TAG BAN — Auto Ban by Discord Server Tag</h2><p>Automatically take action when a new member's Discord Server Tag exactly matches a blocked tag. Settings are per server.</p></div></div>
   {% for s in servers if not s.is_gateway %}
-  <div class="panel-body" style="border-top:1px solid var(--line)">
-    <form method="post" action="/security/tag-ban/save" style="display:grid;gap:12px">
+  <div class="tagban-card">
+    <form method="post" action="/security/tag-ban/save" class="tagban-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="guild_id" value="{{ s.id }}">
-      <div class="row"><b>{{ s.name }}</b><span class="badge {{ 'live' if s.tag_ban_on else 'off' }}">{{ 'Auto Ban ON' if s.tag_ban_on else 'Auto Ban OFF' }}</span></div>
-      <label class="vp-chk"><input type="checkbox" name="on" value="1"{{ ' checked' if s.tag_ban_on }}> Enable automatic tag enforcement</label>
-      <label class="field">Action when tag matches
-        <select name="action" style="width:100%;max-width:320px">
-          <option value="kick"{{ ' selected' if s.tag_ban_action == 'kick' }}>Kick member from server</option>
-          <option value="ban"{{ ' selected' if s.tag_ban_action == 'ban' }}>Ban member from server</option>
-        </select>
-      </label>
-      <label class="field">Blocked Server Tags <span class="muted small">(one per line or comma-separated; e.g. PLA)</span>
-        <textarea name="tags" rows="3" maxlength="2000" placeholder="PLA&#10;ANOTHER TAG" style="width:100%;max-width:680px">{{ s.tag_ban_tags }}</textarea>
-      </label>
-      <label class="field">Default DM message
-        <textarea name="dm" rows="4" maxlength="1000" style="width:100%;max-width:680px">{{ s.tag_ban_dm }}</textarea>
-      </label>
-      <p class="muted small">Available placeholders: {user}, {tag}, {server}. The bot sends this DM first, then attempts the ban. If DMs are closed, it still attempts the ban.</p>
-      <button class="btn primary" style="width:max-content">Save Tag Ban Settings</button>
+      <div class="tagban-head"><div><div class="tagban-server">{{ s.name }}</div><div class="tagban-sub">Server-specific enforcement settings</div></div><span class="badge {{ 'live' if s.tag_ban_on else 'off' }}">{{ 'Auto Ban ON' if s.tag_ban_on else 'Auto Ban OFF' }}</span></div>
+      <label class="tagban-toggle"><input type="checkbox" name="on" value="1"{{ ' checked' if s.tag_ban_on }}><span><b>Enable automatic tag enforcement</b><small>Check new joins against your blocked tag list.</small></span></label>
+      <div class="tagban-grid">
+        <label class="tagban-field">Action when a tag matches
+          <select name="action"><option value="kick"{{ ' selected' if s.tag_ban_action == 'kick' }}>Kick member</option><option value="ban"{{ ' selected' if s.tag_ban_action == 'ban' }}>Ban member</option></select>
+        </label>
+        <label class="tagban-field">Blocked Server Tags <span class="tagban-hint">One per line or comma-separated</span>
+          <textarea name="tags" rows="4" maxlength="2000" placeholder="PLA&#10;ANOTHER TAG">{{ s.tag_ban_tags }}</textarea>
+          <small>Exact matches only. Example: PLA</small>
+        </label>
+        <label class="tagban-field tagban-dm">DM message sent to matched members
+          <textarea name="dm" rows="4" maxlength="1000">{{ s.tag_ban_dm }}</textarea>
+          <small>Placeholders: {user}, {tag}, {server}. Bot attempts the action even if DMs are closed.</small>
+        </label>
+      </div>
+      <div class="tagban-footer"><span class="tagban-hint">Changes apply to this server only.</span><button class="btn primary">Save Tag Ban Settings</button></div>
     </form>
   </div>
   {% else %}<div class="panel-body"><p class="muted">No approved servers are configured.</p></div>{% endfor %}
-</section>
+  <style>
+    .tagban-card{padding:20px;border-top:1px solid var(--line)}
+    .tagban-form{display:grid;gap:18px;max-width:900px}
+    .tagban-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .tagban-server{font-size:16px;font-weight:750}.tagban-sub,.tagban-hint,.tagban-field small,.tagban-toggle small{font-size:12px;color:var(--muted)}
+    .tagban-toggle{display:flex;align-items:center;gap:12px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+    .tagban-toggle input{width:18px;height:18px;flex:0 0 auto}.tagban-toggle span{display:grid;gap:3px}.tagban-toggle small{display:block}
+    .tagban-grid{display:grid;grid-template-columns:minmax(220px,.7fr) minmax(280px,1fr);gap:16px}
+    .tagban-field{display:grid;align-content:start;gap:8px;font-weight:650;font-size:13px}
+    .tagban-field select,.tagban-field textarea{box-sizing:border-box;width:100%;max-width:none;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;font-weight:400}
+    .tagban-field textarea{resize:vertical;min-height:105px;line-height:1.5}
+    .tagban-field small{font-weight:400;line-height:1.45}.tagban-hint{font-weight:400}
+    .tagban-dm{grid-column:1/-1}
+    .tagban-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+    @media(max-width:700px){.tagban-card{padding:14px}.tagban-grid{grid-template-columns:1fr}.tagban-dm{grid-column:auto}.tagban-head{align-items:flex-start}}
+  </style>
+</section>>
 
 {% set pi = panel_info() %}{% set cur = pi.current[0] if pi.current else none %}
 <style>.vp-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 16px}.vp-form .field{min-width:240px;margin:0}
