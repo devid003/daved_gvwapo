@@ -295,12 +295,14 @@ async def redeem_id_enforcement():
             return
         enabled_at = float(await run(db.get_setting, "redeem_auto_kick_enabled_at", "0") or "0")
         grace_hours = max(1, min(168, int(await run(db.get_setting, "redeem_auto_kick_grace_hours", "24") or "24")))
-        redeem_rows = await run(db.list_redeem_logs, None, 1000)
-        redeemed = {int(r.user_id) for r in redeem_rows if int(getattr(r, "member_number", 0) or 0) > 0}
         now = time.time()
         for guild in list(bot.guilds):
             if guild.id not in ALLOWED_GUILDS_CACHE:
                 continue
+            # Redeemed IDs are guild-specific: redemption in another server must
+            # not exempt a member from this server's configured enforcement.
+            redeem_rows = await run(db.list_redeem_logs, guild.id, 1000)
+            redeemed = {int(r.user_id) for r in redeem_rows if int(getattr(r, "member_number", 0) or 0) > 0}
             for member in list(guild.members):
                 if member.bot or member.id in OWNER_IDS or member.id in redeemed:
                     continue
