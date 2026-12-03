@@ -1196,6 +1196,7 @@ async def invites_page(request):
         "enabled": await run(db.get_setting, f"top_invites_on:{gid}", "0") == "1" if gid else False,
         "rows": rows, "online": _bot_online(), "nav_path": "/invites", "tz": TZ_LABEL,
         "diagnostic": invite_tracker.diagnostic(guild) if guild else None,
+        "diagnostic_last_sync": (dt.datetime.fromtimestamp(invite_tracker.diagnostic(guild)["last_sync"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if guild and invite_tracker.diagnostic(guild).get("last_sync") else "Never"),
     }
     return templates.TemplateResponse(request=request, name="invites.html", context=ctx)
 
