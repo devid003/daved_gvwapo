@@ -5632,11 +5632,8 @@ async def whop_alerts_save(request):
 
 
 async def _whop_campaign_monitor():
-    channel_raw = os.getenv("WHOP_ALERT_CHANNEL_ID", "").strip()
-    if not channel_raw.isdigit():
-        log.info("Whop campaign alerts disabled: set WHOP_ALERT_CHANNEL_ID to a Discord text-channel ID.")
-        return
-    channel_id = int(channel_raw)
+    # Read dashboard configuration dynamically so saving a channel starts alerts
+    # without requiring an environment variable or restarting the service.
     poll_seconds = max(180, int(os.getenv("WHOP_ALERT_POLL_SECONDS", "300")))
     import urllib.request
     first_pass = await run(db.get_setting, "whop_campaign_ids", "")
@@ -5644,6 +5641,10 @@ async def _whop_campaign_monitor():
     initialized = bool(first_pass)
     while True:
         try:
+            channel_raw = (await run(db.get_setting, "whop_alert_channel_id", "")).strip()
+            if not channel_raw:
+                channel_raw = os.getenv("WHOP_ALERT_CHANNEL_ID", "").strip()
+            channel_id = int(channel_raw) if channel_raw.isdigit() else 0
             def fetch_feed():
                 req = urllib.request.Request(WHOP_CAMPAIGN_FEED, headers={"User-Agent":"SyndicateWhopCampaignMonitor/1.0","Accept":"application/json"})
                 with urllib.request.urlopen(req, timeout=20) as resp:
