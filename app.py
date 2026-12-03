@@ -2443,6 +2443,36 @@ def _one_guild_id():
     return ids[0] if ids else 0
 
 
+async def member_trace_page(request):
+    if not authed(request):
+        return redirect("/login")
+    gid = parse_id(request.query_params.get("g")) or _one_guild_id()
+    guild = discord_bot.bot.get_guild(gid) if gid and discord_bot.bot.is_ready() else None
+    events = await run(db.list_member_trace, gid, 500) if gid else []
+    roster = []
+    if guild:
+        try:
+            async for member in guild.fetch_members(limit=None):
+                roster.append({
+                    "id": member.id, "username": str(member), "display": member.display_name,
+                    "avatar": str(member.display_avatar.url),
+                    "created": member.created_at, "joined": member.joined_at,
+                    "bot": member.bot,
+                })
+        except Exception:
+            log.exception("Could not fetch complete guild member roster for dashboard trace")
+            roster = [{
+                "id": m.id, "username": str(m), "display": m.display_name,
+                "avatar": str(m.display_avatar.url), "created": m.created_at,
+                "joined": m.joined_at, "bot": m.bot,
+            } for m in guild.members]
+    return templates.TemplateResponse(request=request, name="member_trace.html", context={
+        "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
+        "nav_path": "/member-trace", "gid": gid, "server": guild.name if guild else "Server",
+        "roster": roster, "events": events, "tz": TZ_LABEL,
+    })
+
+
 async def members_page(request):
     if not authed(request):
         return redirect("/login")
@@ -5575,6 +5605,7 @@ app = Starlette(
         Route("/security/decide", security_decide, methods=["POST"]),
         Route("/security/verify", security_verify, methods=["POST"]),
         Route("/security/resend", security_resend, methods=["POST"]),
+        Route("/member-trace", member_trace_page),
         Route("/members", members_page),
         Route("/member", member_history),
         Route("/member/warn", member_warn, methods=["POST"]),
