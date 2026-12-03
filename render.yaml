@@ -35,5 +35,9 @@ services:
         sync: false
       - key: WHOP_ALERT_CHANNEL_ID
         sync: false
+      - key: WHOP_SCRAPER_API_KEY
+        sync: false
+      - key: WHOP_CAMPAIGN_FEED_URL
+        sync: false
       - key: WHOP_ALERT_POLL_SECONDS
         value: 300
