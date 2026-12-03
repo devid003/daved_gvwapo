@@ -1946,6 +1946,15 @@ def save_deny_reason(join_id: int, reason: str, dm: bool) -> None:
         row.reason, row.dm = reason or "", 1 if dm else 0
 
 
+def discord_user_is_banned(discord_user_id: int) -> bool:
+    if not discord_user_id:
+        return False
+    with Session() as s:
+        return s.scalar(select(func.count()).select_from(JoinRequest).where(
+            JoinRequest.user_id == int(discord_user_id), JoinRequest.status == "banned"
+        )) > 0
+
+
 def decided_joins(status: str, limit: int = 300) -> list:
     """Join requests with this status (denied, banned...), newest decision first."""
     with Session() as s:
