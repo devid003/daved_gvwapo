@@ -5689,7 +5689,8 @@ async def _whop_campaign_monitor():
             campaigns = payload.get("results", []) if isinstance(payload, dict) else []
             if not isinstance(campaigns, list):
                 raise ValueError("Unexpected campaign feed shape")
-            active = [x for x in campaigns if isinstance(x, dict) and x.get("id") and str(x.get("status","active")).lower() == "active"]
+            # Normalize status values from scraper variants; absent status means active.
+            active = [x for x in campaigns if isinstance(x, dict) and x.get("id") and str(x.get("status") or "active").strip().lower() not in ("inactive","closed","ended","expired","paused","deleted")]
             log.info("Whop feed poll succeeded: returned=%d active=%d channel_configured=%s", len(campaigns), len(active), bool(channel_id))
             ids = {str(x["id"]) for x in active}
             fresh = [x for x in active if str(x["id"]) not in known]
