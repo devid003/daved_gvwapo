@@ -5797,13 +5797,16 @@ async def _whop_campaign_monitor():
                             num = redeemed_map.get(member.id)
                             if num:
                                 roster.append(f"• {member.display_name} — ID #{num}")
-                    lines.append("\\n**ACTIVE REDEEMED MEMBERS (currently in guild):**\\n" +
-                                 ("\\n".join(roster[:35]) if roster else "No active redeemed members found."))
+                    roster_text = "\\n".join(roster[:35]) if roster else "No active redeemed members found."
                 except Exception:
                     log.exception("Active redeemed-ID roster generation failed")
-                snapshot = discord.Embed(title="📣 WHOP CAMPAIGNS + ACTIVE REDEEMED IDs", description="\n".join(lines)[:4000], color=0x5865F2, timestamp=dt.datetime.now(dt.timezone.utc))
+                    roster_text = "Roster lookup failed; see service logs."
+                snapshot = discord.Embed(title="📣 WHOP ACTIVE CAMPAIGNS", description="\\n".join(lines)[:4000], color=0x5865F2, timestamp=dt.datetime.now(dt.timezone.utc))
                 snapshot.set_footer(text=f"Syndicate Campaign Monitor • Active listings: {len(active)} • Refresh every {report_interval // 3600}h")
+                active_id_embed = discord.Embed(title="🪪 ACTIVE REDEEMED IDs", description=roster_text[:4000], color=0x2ECC71, timestamp=dt.datetime.now(dt.timezone.utc))
+                active_id_embed.add_field(name="Total active redeemed members", value=str(len(roster) if 'roster' in locals() else 0), inline=True)
                 await channel.send(embed=snapshot)
+                await channel.send(embed=active_id_embed)
                 last_active_report = time.time()
                 log.info("Whop active-campaign report sent: listed=%d active=%d channel=%s", len(latest), len(active), channel_id)
             if fresh and not channel_id:
