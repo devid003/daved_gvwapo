@@ -2443,6 +2443,20 @@ def _one_guild_id():
     return ids[0] if ids else 0
 
 
+async def bans_page(request):
+    if not authed(request):
+        return redirect("/login")
+    banned = await run(db.decided_joins, "banned", 500)
+    guild_ids = await run(db.allowed_guild_ids)
+    guilds = []
+    if discord_bot.bot.is_ready():
+        guilds = [{"id": g.id, "name": g.name} for g in discord_bot.bot.guilds if g.id in guild_ids]
+    return templates.TemplateResponse(request=request, name="bans.html", context={
+        "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
+        "nav_path": "/bans", "banned": banned, "guilds": guilds,
+    })
+
+
 async def member_trace_page(request):
     if not authed(request):
         return redirect("/login")
@@ -5654,6 +5668,7 @@ app = Starlette(
         Route("/members", members_page),
         Route("/member", member_history),
         Route("/member/warn", member_warn, methods=["POST"]),
+        Route("/bans", bans_page),
         Route("/member/ban", member_ban, methods=["POST"]),
         Route("/member/unwarn", member_unwarn, methods=["POST"]),
         Route("/member/export", member_export),
