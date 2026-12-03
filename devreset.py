@@ -87,23 +87,23 @@ def _cooldown_message(seconds: int) -> str:
 
 def _reset_device_sync(uid: int, name: str = "", reason: str = "") -> tuple:
     """Clear the one-device lock and persist a completed reset audit entry."""
-    username = db.resolve_web_user_for_discord(uid, name)
-    if not username:
+    wu = db.get_web_user_by_discord(uid)
+    if wu is None:
         return False, "no_account"
-    remaining = db.device_reset_cooldown_seconds(username, 17)
+    remaining = db.device_reset_cooldown_seconds(wu.username, 17)
     if remaining:
         return False, f"cooldown:{remaining}"
     request = next((r for r in db.list_device_reset_requests(150) if r.discord_id == uid and r.status != "done"), None)
     clean_reason = " ".join(((request.reason if request else "") or reason or "Member did not provide a request reason").split())[:500]
-    db.device_reset(username)
+    db.device_reset(wu.username)
     db.mark_device_requests_done(uid)
     db.add_device_log(
         "discord", "", "", "device_reset",
-        f"STATUS: DONE | CODE: USED | Device reset completed for {username} "
+        f"STATUS: DONE | CODE: USED | Device reset completed for {wu.username} "
         f"(Discord {name or uid}, ID {uid}) | NEXT RESET: 17 HOURS | REASON: {clean_reason}",
         "device-reset", "Discord redeem", ""
     )
-    return True, username
+    return True, wu.username
 
 
 # ------------------------- the panel -------------------------
@@ -134,11 +134,11 @@ class _CodeModal(discord.ui.Modal):
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
-        username = await run(db.resolve_web_user_for_discord, interaction.user.id, str(interaction.user))
-        if not username:
+        wu = await run(db.get_web_user_by_discord, interaction.user.id)
+        if wu is None:
             await interaction.followup.send("No website account is linked to your Discord ID.", ephemeral=True)
             return
-        remaining = await run(db.device_reset_cooldown_seconds, username, 17)
+        remaining = await run(db.device_reset_cooldown_seconds, wu.username, 17)
         if remaining:
             await interaction.followup.send(_cooldown_message(remaining), ephemeral=True)
             return
@@ -176,8 +176,9 @@ class _RequestModal(discord.ui.Modal):
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
         uid = interaction.user.id
-        username = await run(db.resolve_web_user_for_discord, uid, str(interaction.user))
-        if username:
+        wu = await run(db.get_web_user_by_discord, uid)
+        username = wu.username if wu else ""
+        if wu is not None:
             remaining = await run(db.device_reset_cooldown_seconds, username, 17)
             if remaining:
                 await interaction.followup.send(_cooldown_message(remaining), ephemeral=True)
@@ -185,7 +186,7 @@ class _RequestModal(discord.ui.Modal):
         reason = " ".join(str(self.reason.value).split())[:500]
         await run(db.add_device_reset_request, interaction.guild_id or 0, uid,
                   str(interaction.user), username, reason)
-        if not username:
+        if wu is None:
             await interaction.followup.send(
                 "Your reason was sent to the admin. No website account is linked to this Discord yet.", ephemeral=True)
         else:
@@ -208,21 +209,8 @@ async def _notify_owners(user, what: str) -> None:
 
 
 # ------------------------- dispatch (from prompt_commands.on_interaction for "dvr:" ids) -------------------------
-async def _member_has_access(gid: int, uid: int) -> bool:
-    """Only members who unlocked the website prompts (or an owner) may use the reset panel."""
-    if uid in OWNER_IDS:
-        return True
-    return bool(await run(db.is_registered_approved, gid, uid))
-
-
 async def on_component(interaction: discord.Interaction, cid: str):
     try:
-        if cid in ("dvr:request", "dvr:redeem"):
-            if not await _member_has_access(interaction.guild_id or 0, interaction.user.id):
-                await interaction.response.send_message(
-                    "This is only for members who have website prompt access. Unlock access first with your "
-                    "access code (tap **Get prompt access** and redeem your code), then come back.", ephemeral=True)
-                return
         if cid == "dvr:request":
             # The member's reason and confirmation are handled in _RequestModal.on_submit.
             await interaction.response.send_modal(_RequestModal())

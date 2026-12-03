@@ -91,7 +91,6 @@ class MaintenanceGate(BaseHTTPMiddleware):
                      "/codes", "/codes/new", "/codes/delete", "/codes/panel", "/codes/panel/remove",
                      "/codes/log/save", "/redeem-logcat", "/invites", "/invites/save",
                      "/verify", "/verify/save", "/verify/panel", "/verify/panel/remove", "/verify/generate",
-                     "/verify/approve", "/verify/reject",
                      "/feedback", "/feedback/save", "/feedback/panel", "/feedback/panel/remove", "/feedback/delete", "/feedback/test",
                      "/device-resets", "/device-resets/save", "/device-resets/panel", "/device-resets/panel/remove",
                      "/device-resets/link-account",
@@ -612,18 +611,12 @@ async def verifier_page(request):
     data = await run(db.overview)
     servers = data["servers"]
     gid = parse_id(request.query_params.get("guild_id")) or (servers[0].guild_id if servers else 0)
-    pending_rows = await run(db.list_pending_verifications, gid, 200) if gid else []
-    pending = [{"id": p.id, "discord_id": p.discord_id, "discord_name": p.discord_name,
-                "code": p.code, "when": _ago(p.created_at)} for p in pending_rows]
     return templates.TemplateResponse(request=request, name="verify.html", context={
         "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
         "servers": servers, "gid": gid,
         "channel": await run(db.get_setting, f"vrf_channel:{gid}", "") if gid else "",
         "role": await run(db.get_setting, f"vrf_role:{gid}", "") if gid else "",
         "log_channel": await run(db.get_setting, f"vrf_log_channel:{gid}", "") if gid else "",
-        "gateway": await run(db.get_setting, f"vrf_gateway:{gid}", "") if gid else "",
-        "invite": await run(db.get_setting, f"vrf_invite:{gid}", "") if gid else "",
-        "pending": pending,
         "panel_posted": bool(await run(db.get_setting, f"vrf_panel_msg:{gid}", "")) if gid else False,
         "nav_path": "/verify",
     })
@@ -638,56 +631,10 @@ async def verify_save(request):
         ch = str(form.get("channel", "")).strip()
         role = str(form.get("role", "")).strip()
         log_channel = str(form.get("log_channel", "")).strip()
-        gateway = str(form.get("gateway", "")).strip()
-        invite = str(form.get("invite", "")).strip()[:300]
         await run(db.set_setting, f"vrf_channel:{gid}", ch if ch.isdigit() else "")
         await run(db.set_setting, f"vrf_role:{gid}", role if role.isdigit() else "")
         await run(db.set_setting, f"vrf_log_channel:{gid}", log_channel if log_channel.isdigit() else "")
-        await run(db.set_setting, f"vrf_invite:{gid}", invite)
-        old_gateway = await run(db.get_setting, f"vrf_gateway:{gid}", "")
-        await run(db.set_setting, f"vrf_gateway:{gid}", gateway if gateway.isdigit() else "")
-        # reverse map gateway server -> this community, so the join handler can find it (clear a stale one)
-        if old_gateway.isdigit() and old_gateway != gateway:
-            await run(db.set_setting, f"vrf_gatecom:{old_gateway}", "")
-        if gateway.isdigit():
-            await run(db.set_setting, f"vrf_gatecom:{gateway}", str(gid))
         flash(request, "Verification settings saved.")
-    return redirect(f"/verify?guild_id={gid}" if gid else "/verify")
-
-
-async def verify_approve(request):
-    import verify as vmod
-    form, resp = await guarded_post(request)
-    if resp:
-        return resp
-    gid = parse_id(form.get("guild_id")) or 0
-    pid = parse_int(form.get("id"))
-    back = f"/verify?guild_id={gid}" if gid else "/verify"
-    p = await run(db.get_pending_verification, pid) if pid else None
-    if p is None:
-        flash(request, "That pending member is no longer in the list.")
-        return redirect(back)
-    if not discord_bot.bot.is_ready():
-        flash(request, "The bot isn't connected to Discord yet. Try again in a moment.")
-        return redirect(back)
-    ok, detail = await vmod.grant_and_clear(p.guild_id, p.discord_id)
-    if ok:
-        await run(db.delete_pending_verification, pid)
-        flash(request, f"Approved {p.discord_name}: {detail}.")
-    else:
-        flash(request, f"Could not fully approve {p.discord_name}: {detail}. Fix it and try again.")
-    return redirect(back)
-
-
-async def verify_reject(request):
-    form, resp = await guarded_post(request)
-    if resp:
-        return resp
-    gid = parse_id(form.get("guild_id")) or 0
-    pid = parse_int(form.get("id"))
-    if pid:
-        await run(db.delete_pending_verification, pid)
-        flash(request, "Removed from the pending list.")
     return redirect(f"/verify?guild_id={gid}" if gid else "/verify")
 
 
@@ -4675,11 +4622,10 @@ async def device_resets_page(request):
     rows = [r for r in rows if (r.status or "").lower() != "done"]
     items = []
     for r in rows:
-        username = await run(db.resolve_web_user_for_discord, r.discord_id, r.discord_name) or r.username
-        locked = await run(db.device_locked, username) if username else False
-        reset_at = await run(db.device_last_reset_at, username) if username else None
+        locked = await run(db.device_locked, r.username) if r.username else False
+        reset_at = await run(db.device_last_reset_at, r.username) if r.username else None
         items.append({"id": r.id, "discord_id": r.discord_id, "discord_name": r.discord_name,
-                      "username": username, "reason": r.reason, "status": r.status, "locked": locked,
+                      "username": r.username, "reason": r.reason, "status": r.status, "locked": locked,
                       "when": _ago(r.created_at), "requested_at": r.created_at, "reset_at": reset_at})
     return templates.TemplateResponse(request=request, name="device_resets.html", context={
         "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
@@ -4712,33 +4658,22 @@ async def device_reset_now(request):
     if not uid:
         flash(request, "Enter a valid Discord User ID.")
         return redirect(back)
-    if gid and uid not in discord_bot.OWNER_IDS and not await run(db.is_registered_approved, gid, uid):
-        flash(request, "That member doesn't have website prompt access, so they can't be reset here.")
+    wu = await run(db.get_web_user_by_discord, uid)
+    if wu is None:
+        flash(request, "No website account is linked to that Discord ID.")
         return redirect(back)
-    dname = (req.discord_name if req else "") or ""
-    if not dname:
-        b0 = discord_bot.bot
-        if b0.is_ready():
-            try:
-                uu = b0.get_user(uid) or await b0.fetch_user(uid)
-                dname = str(uu) if uu else ""
-            except Exception:  # noqa: BLE001
-                dname = ""
-    username = await run(db.resolve_web_user_for_discord, uid, dname)
-    if not username:
-        flash(request, "No website account is linked to that Discord ID. Use 'Link website account to Discord' below.")
-        return redirect(back)
-    remaining = await run(db.device_reset_cooldown_seconds, username, 17)
+    remaining = await run(db.device_reset_cooldown_seconds, wu.username, 17)
     if remaining:
         total_minutes = (remaining + 59) // 60
         hours, minutes = divmod(total_minutes, 60)
         flash(request, f"Reset blocked. {hours}h {minutes}m remaining in the 17-hour cooldown.")
         return redirect(back)
+    req = await run(db.get_device_reset_request, rid) if rid else None
     reason = req.reason if req and req.reason else "Admin-initiated reset without a member request"
-    await run(db.device_reset, username)
+    await run(db.device_reset, wu.username)
     await run(db.mark_device_requests_done, uid)
     await run(db.add_device_log, "web", "", "", "device_reset",
-              f"STATUS: DONE | CODE: NOT REQUIRED (admin reset) | Admin reset device lock for {username} "
+              f"STATUS: DONE | CODE: NOT REQUIRED (admin reset) | Admin reset device lock for {wu.username} "
               f"(Discord ID {uid}) | NEXT RESET: 17 HOURS | MEMBER REASON: {reason}",
               "device-resets", request.headers.get("user-agent", ""), _client_ip(request))
     note = ""
@@ -4752,7 +4687,7 @@ async def device_reset_now(request):
             await u.send(embed=e)
         except (discord.Forbidden, discord.HTTPException, discord.NotFound):
             note = " (couldn't DM them)"
-    flash(request, f"Reset the device for {username}." + note)
+    flash(request, f"Reset the device for {wu.username}." + note)
     return redirect(back)
 
 
@@ -4774,12 +4709,9 @@ async def device_reset_send_code(request):
     if not uid:
         flash(request, "Enter a valid Discord User ID.")
         return redirect(back)
-    if gid and uid not in discord_bot.OWNER_IDS and not await run(db.is_registered_approved, gid, uid):
-        flash(request, "That member doesn't have website prompt access, so no reset code was sent.")
-        return redirect(back)
-    username = await run(db.resolve_web_user_for_discord, uid, (req.discord_name if req else ""))
-    if username:
-        remaining = await run(db.device_reset_cooldown_seconds, username, 17)
+    wu = await run(db.get_web_user_by_discord, uid)
+    if wu is not None:
+        remaining = await run(db.device_reset_cooldown_seconds, wu.username, 17)
         if remaining:
             total_minutes = (remaining + 59) // 60
             hours, minutes = divmod(total_minutes, 60)
@@ -5453,8 +5385,6 @@ app = Starlette(
         Route("/verify/panel", verify_panel_post, methods=["POST"]),
         Route("/verify/panel/remove", verify_panel_remove, methods=["POST"]),
         Route("/verify/generate", verify_generate_code, methods=["POST"]),
-        Route("/verify/approve", verify_approve, methods=["POST"]),
-        Route("/verify/reject", verify_reject, methods=["POST"]),
         Route("/feedback", feedback_page),
         Route("/feedback/save", feedback_channel_save, methods=["POST"]),
         Route("/feedback/panel", feedback_panel_post, methods=["POST"]),

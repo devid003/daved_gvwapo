@@ -327,18 +327,6 @@ class DeviceResetRequest(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
 
-class PendingVerification(Base):
-    """A member redeemed their code in the community server and is waiting for the admin to approve."""
-    __tablename__ = "pending_verifications"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    guild_id: Mapped[int] = mapped_column(BigInteger, index=True, default=0)   # the community server
-    discord_id: Mapped[int] = mapped_column(BigInteger, index=True, default=0)
-    discord_name: Mapped[str] = mapped_column(String(200), default="")
-    code: Mapped[str] = mapped_column(String(32), default="")
-    status: Mapped[str] = mapped_column(String(16), default="pending")   # pending / approved
-    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, index=True)
-
-
 class ImageGen(Base):
     """One image a member made with the tutorials page image generator."""
     __tablename__ = "image_gens"
@@ -1039,32 +1027,6 @@ def link_web_user_discord(username: str, discord_user_id: int, discord_name: str
 
 
 
-def resolve_web_user_for_discord(discord_user_id: int, discord_name: str = "") -> str:
-    """The website username linked to this Discord ID. If none is linked yet, auto-link an
-    unlinked account whose saved Discord name matches exactly (only when it's unambiguous),
-    so matching keeps working without manual linking. Returns '' if nothing matches."""
-    if not discord_user_id:
-        return ""
-    with Session.begin() as s:
-        u = s.scalars(select(WebUser).where(WebUser.discord_user_id == discord_user_id)).first()
-        if u is not None:
-            return u.username
-        name = (discord_name or "").strip()
-        if name:
-            cands = list(s.scalars(select(WebUser).where(
-                func.lower(WebUser.discord_name) == name.lower(),
-                WebUser.discord_user_id == 0)))
-            if len(cands) == 1:                      # unambiguous: safe to auto-link
-                cands[0].discord_user_id = discord_user_id
-                uname = cands[0].username
-                for req in s.scalars(select(DeviceResetRequest).where(
-                        DeviceResetRequest.discord_id == discord_user_id,
-                        DeviceResetRequest.status != "done")):
-                    req.username = uname
-                return uname
-    return ""
-
-
 def get_web_user_by_id(uid: int):
     with Session() as s:
         u = s.get(WebUser, uid)
@@ -1361,48 +1323,6 @@ def mark_device_requests_done(discord_id: int) -> None:
 def delete_device_reset_request(rid: int) -> None:
     with Session.begin() as s:
         r = s.get(DeviceResetRequest, rid)
-        if r is not None:
-            s.delete(r)
-
-
-# ---------- pending verifications (redeem -> admin approves) ----------
-def add_pending_verification(guild_id: int, discord_id: int, discord_name: str, code: str) -> int:
-    """Create (or refresh) a pending verification for this member in this community server."""
-    with Session.begin() as s:
-        r = s.scalars(select(PendingVerification).where(
-            PendingVerification.guild_id == guild_id, PendingVerification.discord_id == discord_id,
-            PendingVerification.status != "approved")).first()
-        if r is None:
-            r = PendingVerification(guild_id=guild_id or 0, discord_id=discord_id,
-                                    discord_name=(discord_name or "")[:200], code=(code or "")[:32],
-                                    status="pending", created_at=utcnow())
-            s.add(r)
-            s.flush()
-        else:
-            if discord_name:
-                r.discord_name = discord_name[:200]
-            r.code = (code or "")[:32]
-            r.status = "pending"
-            r.created_at = utcnow()
-        return r.id
-
-
-def list_pending_verifications(guild_id: int = 0, limit: int = 200) -> list:
-    with Session() as s:
-        q = select(PendingVerification).where(PendingVerification.status == "pending")
-        if guild_id:
-            q = q.where(PendingVerification.guild_id == guild_id)
-        return list(s.scalars(q.order_by(PendingVerification.created_at.desc()).limit(limit)))
-
-
-def get_pending_verification(pid: int):
-    with Session() as s:
-        return s.get(PendingVerification, pid)
-
-
-def delete_pending_verification(pid: int) -> None:
-    with Session.begin() as s:
-        r = s.get(PendingVerification, pid)
         if r is not None:
             s.delete(r)
 
