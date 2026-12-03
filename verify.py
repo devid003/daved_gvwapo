@@ -25,6 +25,7 @@ run = asyncio.to_thread
 BRAND = "David_5522 Verifier"
 BLURPLE = 0x2747C7
 CODE_TTL = 600  # a DM'd code stays valid for 10 minutes
+GATE_CODE_TTL = 3600  # a code auto-DMed on joining the gateway lasts 60 min (time to hop servers + redeem)
 _CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no confusing 0/O/1/I/L
 
 
@@ -55,8 +56,18 @@ def _new_code() -> str:
     return "".join(secrets.choice(_CODE_ALPHABET) for _ in range(6))
 
 
-def _store_code(gid: int, uid: int, code: str) -> None:
-    db.set_setting(_pend_key(gid, uid), f"{code}|{int(time.time()) + CODE_TTL}")
+def _store_code(gid: int, uid: int, code: str, ttl: int = CODE_TTL) -> None:
+    db.set_setting(_pend_key(gid, uid), f"{code}|{int(time.time()) + ttl}")
+
+
+def gateway_guild(community_gid: int) -> int:
+    """The gateway server set for this community (0 if none)."""
+    return _get_id("vrf_gateway", community_gid)
+
+
+def community_for_gateway(gateway_gid: int) -> int:
+    """The community server a gateway feeds into (0 if this guild isn't a gateway)."""
+    return _get_id("vrf_gatecom", gateway_gid)
 
 
 def create_admin_code(gid: int, uid: int) -> str:
@@ -106,36 +117,22 @@ class _CodeModal(discord.ui.Modal):
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
-        ok = await run(_check_code, interaction.guild_id, interaction.user.id, str(self.code.value))
+        typed = str(self.code.value).strip().upper()
+        ok = await run(_check_code, interaction.guild_id, interaction.user.id, typed)
         if not ok:
             await interaction.followup.send(
-                "That code is wrong or expired. Tap **Verify** to get a fresh one.", ephemeral=True)
+                "That code is wrong or expired. Get a fresh one from the gateway (or tap **Verify**).",
+                ephemeral=True)
             await _send_verification_log(interaction, "FAILED", "Invalid, expired, or account-mismatched code.")
             return
-        result = await _grant_role(interaction)
-        await interaction.followup.send(result, ephemeral=True)
-        rid = await run(role_id, interaction.guild_id)
-        role = interaction.guild.get_role(rid) if (rid and interaction.guild) else None
-        got_role = result.startswith("Verified! You now have")
-        details = "Role: " + (role.name if role else "Not configured") + " | " + result
-        await _send_verification_log(interaction, "SUCCESS" if got_role else "FAILED", details)
-        await _notify_owner(interaction.guild, interaction.user, got_role)
-
-
-async def _grant_role(interaction: discord.Interaction) -> str:
-    guild = interaction.guild
-    rid = await run(role_id, guild.id)
-    role = guild.get_role(rid) if rid else None
-    if role is None:
-        return "You're verified! (The admin hasn't set the role yet - tell them to pick it on the dashboard.)"
-    try:
-        await interaction.user.add_roles(role, reason="Verified via David_5522 Verifier")
-        return f"Verified! You now have the **{role.name}** role. Welcome!"
-    except discord.Forbidden:
-        return ("You entered the right code, but I couldn't give you the role. My role has to be ABOVE "
-                f"**{role.name}** and I need Manage Roles. Please tell the admin.")
-    except discord.HTTPException:
-        return "You're verified, but something went wrong giving the role. Try again or tell the admin."
+        # Code is valid: queue the member for manual approval instead of granting the role now.
+        await run(db.add_pending_verification, interaction.guild_id or 0, interaction.user.id,
+                  str(interaction.user), typed)
+        await interaction.followup.send(
+            "Code accepted! You're now waiting for admin approval. You'll get access as soon as you're approved.",
+            ephemeral=True)
+        await _send_verification_log(interaction, "PENDING", f"Code {typed} redeemed - waiting for approval.")
+        await _notify_owner_pending(interaction.guild, interaction.user, typed)
 
 
 async def _send_verification_log(interaction: discord.Interaction, status: str, details: str) -> None:
@@ -153,7 +150,7 @@ async def _send_verification_log(interaction: discord.Interaction, status: str, 
         except (discord.Forbidden, discord.HTTPException, discord.NotFound):
             log.warning("Verifier log channel %s is unavailable", cid)
             return
-    color = 0x1F9D4D if status == "SUCCESS" else 0xD64545
+    color = {"SUCCESS": 0x1F9D4D, "PENDING": 0xE0A800}.get(status, 0xD64545)
     embed = discord.Embed(title="Verification " + status, color=color,
         description="**Member:** {} (`{}`)\\n**Server:** {} (`{}`)\\n**Result:** {}\\n**Details:** {}".format(interaction.user.mention, interaction.user.id, guild.name, guild.id, status, details[:900]))
     embed.set_author(name=BRAND)
@@ -163,17 +160,15 @@ async def _send_verification_log(interaction: discord.Interaction, status: str, 
     except (discord.Forbidden, discord.HTTPException):
         log.exception("Could not send verifier audit event to channel %s", cid)
 
-async def _notify_owner(guild, member, got_role: bool) -> None:
-    """DM the owner(s) that a member just redeemed their verification code."""
+async def _notify_owner_pending(guild, member, code: str) -> None:
+    """DM the owner(s) that a member redeemed and is waiting for approval."""
     if guild is None:
         return
     e = discord.Embed(
-        title="Verification redeemed",
-        description=(f"**{member}** (`{member.id}`) redeemed their verification code in **{guild.name}**.\n\n"
-                     + ("They now have the member role." if got_role
-                        else "Heads up: I could NOT give them the role - check my Manage Roles permission "
-                             "and that my role sits above it.")),
-        color=0x1F9D4D if got_role else 0xE0A800)
+        title="Verification waiting for approval",
+        description=(f"**{member}** (`{member.id}`) redeemed code **{code}** in **{guild.name}**.\n\n"
+                     "Approve them on your dashboard (Verification page)."),
+        color=0xE0A800)
     e.set_author(name=BRAND)
     for oid in OWNER_IDS:
         try:
@@ -181,6 +176,107 @@ async def _notify_owner(guild, member, got_role: bool) -> None:
             await owner.send(embed=e)
         except (discord.Forbidden, discord.HTTPException, discord.NotFound):
             pass
+
+
+async def grant_and_clear(community_gid: int, uid: int) -> tuple:
+    """Approve a pending member: grant the role in the community and kick them from the gateway. (ok, detail)."""
+    community = bot.get_guild(community_gid)
+    if community is None:
+        return False, "I'm not in the community server (or it's unavailable)."
+    rid = await run(role_id, community_gid)
+    role = community.get_role(rid) if rid else None
+    member = community.get_member(uid)
+    if member is None:
+        try:
+            member = await community.fetch_member(uid)
+        except (discord.NotFound, discord.HTTPException):
+            member = None
+    detail = []
+    if role is None:
+        detail.append("role not set on the dashboard")
+    elif member is None:
+        detail.append("member isn't in the community server")
+    else:
+        try:
+            await member.add_roles(role, reason="Approved via David_5522 Verifier")
+            detail.append(f"granted @{role.name}")
+        except discord.Forbidden:
+            detail.append("couldn't grant the role (check Manage Roles and role order)")
+        except discord.HTTPException:
+            detail.append("role grant error")
+    # remove them from the gateway server
+    gid = await run(gateway_guild, community_gid)
+    gateway = bot.get_guild(gid) if gid else None
+    if gateway is not None:
+        gm = gateway.get_member(uid)
+        if gm is None:
+            try:
+                gm = await gateway.fetch_member(uid)
+            except (discord.NotFound, discord.HTTPException):
+                gm = None
+        if gm is not None:
+            try:
+                await gm.kick(reason="Approved - moved to the community")
+                detail.append("removed from gateway")
+            except discord.Forbidden:
+                detail.append("couldn't kick from gateway (need Kick Members)")
+            except discord.HTTPException:
+                detail.append("gateway kick error")
+    # let the member know
+    if member is not None:
+        try:
+            e = discord.Embed(title="You're approved!", color=0x1F9D4D,
+                              description="You've been approved and now have access in the community. Welcome!")
+            e.set_author(name=BRAND)
+            await member.send(embed=e)
+        except (discord.Forbidden, discord.HTTPException):
+            pass
+    ok = any("granted" in d for d in detail)
+    return ok, "; ".join(detail) or "nothing to do"
+
+
+async def _on_gateway_join(member) -> None:
+    """When someone joins a configured GATEWAY server, DM them a code to redeem in the community."""
+    try:
+        community_gid = await run(community_for_gateway, member.guild.id)
+        if not community_gid:
+            return
+        code = _new_code()
+        await run(_store_code, community_gid, member.id, code, GATE_CODE_TTL)
+        invite = await run(db.get_setting, f"vrf_invite:{community_gid}", "")
+        body = [f"Welcome! Here's your one-time access code:\n\n**{code}**\n"]
+        if invite:
+            body.append(f"Join the community here: {invite}\n")
+        body.append("In the community server, tap **Redeem** and enter this code. It expires in 60 minutes.")
+        e = discord.Embed(title="Your access code", description="\n".join(body), color=BLURPLE)
+        e.set_author(name=BRAND)
+        try:
+            await member.send(embed=e)
+        except (discord.Forbidden, discord.HTTPException):
+            log.warning("gateway join: couldn't DM %s (DMs closed)", member.id)
+    except Exception:
+        log.exception("gateway join handler failed")
+
+
+def _install(name: str, fn) -> None:
+    existing = getattr(bot, name, None)
+    if existing is None:
+        setattr(bot, name, fn)
+        return
+
+    async def chained(*args, **kwargs):
+        try:
+            await existing(*args, **kwargs)
+        except Exception:
+            log.exception("%s (prior handler) failed", name)
+        try:
+            await fn(*args, **kwargs)
+        except Exception:
+            log.exception("%s (verify handler) failed", name)
+    setattr(bot, name, chained)
+
+
+_install("on_member_join", _on_gateway_join)
 
 
 # ------------------------- dispatch (called from prompt_commands.on_interaction for "vrf:" ids) -------------------------
