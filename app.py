@@ -5669,12 +5669,9 @@ _WHOP_MONITOR_STATUS = {"running": False, "last_poll": None, "last_success": Non
 
 
 async def _whop_campaign_monitor():
-    # Wait until Discord is connected before polling or sending alerts.
+    # Poll feed independently of Discord gateway; queue deliveries while reconnecting.
     _WHOP_MONITOR_STATUS.update(running=True, last_error="", last_poll=time.time())
-    log.info("Whop campaign monitor task started; waiting for Discord gateway readiness.")
-    if discord_bot.TOKEN:
-        await discord_bot.bot.wait_until_ready()
-    log.info("Whop campaign monitor: Discord ready=%s", discord_bot.bot.is_ready())
+    log.info("Whop campaign monitor task started; Discord ready=%s", discord_bot.bot.is_ready())
     # Read dashboard configuration dynamically so saving a channel starts alerts
     # without requiring an environment variable or restarting the service.
     poll_seconds = max(180, int(os.getenv("WHOP_ALERT_POLL_SECONDS", "300")))
@@ -5720,10 +5717,13 @@ async def _whop_campaign_monitor():
                 log.info("Whop monitor has %d campaigns pending Discord report.", len(fresh))
             fresh.sort(key=lambda x: str(x.get("listed_at") or x.get("created_at") or ""))
             channel = None
-            if channel_id:
+            if channel_id and discord_bot.bot.is_ready():
                 channel = discord_bot.bot.get_channel(channel_id)
                 if channel is None:
                     channel = await discord_bot.bot.fetch_channel(channel_id)
+                _WHOP_MONITOR_STATUS.update(channel_ready=bool(channel and hasattr(channel, "send")))
+            elif channel_id:
+                _WHOP_MONITOR_STATUS.update(channel_ready=False)
             # Send a one-time current-campaign snapshot after startup, even when
             # every item is already in delivery history. This satisfies "report now".
             if channel is not None and active and not snapshot_sent:
