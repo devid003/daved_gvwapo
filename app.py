@@ -357,6 +357,23 @@ async def index(request):
     return templates.TemplateResponse(request=request, name="index.html", context=ctx)
 
 
+async def whop_campaigns_page(request):
+    if not authed(request):
+        return redirect("/login")
+    raw = await run(db.get_setting, "whop_campaign_history", "[]") or "[]"
+    try:
+        history = json.loads(raw)
+        if not isinstance(history, list): history = []
+    except Exception:
+        history = []
+    channel = (await run(db.get_setting, "whop_alert_channel_id", "")) or os.getenv("WHOP_ALERT_CHANNEL_ID", "")
+    return templates.TemplateResponse(request=request, name="whop.html", context={
+        "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
+        "whop_alert_channel": channel, "whop_campaign_history": history,
+        "nav_path": "/whop-campaigns",
+    })
+
+
 async def tickets_page(request):
     if not authed(request):
         return redirect("/login")
@@ -5780,6 +5797,7 @@ async def lifespan(app):
 app = Starlette(
     routes=[
         Route("/", index),
+        Route("/whop-campaigns", whop_campaigns_page),
         Route("/login", login, methods=["GET", "POST"]),
         Route("/logout", logout, methods=["POST"]),
         Route("/usage", usage),
