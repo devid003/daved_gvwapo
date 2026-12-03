@@ -369,7 +369,9 @@ async def whop_campaigns_page(request):
     channel = (await run(db.get_setting, "whop_alert_channel_id", "")) or os.getenv("WHOP_ALERT_CHANNEL_ID", "")
     return templates.TemplateResponse(request=request, name="whop.html", context={
         "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
-        "whop_alert_channel": channel, "share_link_log_channel": (await run(db.get_setting, "share_link_log_channel_id", "")) or "", "whop_active_report_interval_hours": max(1, int((await run(db.get_setting, "whop_active_report_interval_seconds", "21600")) or "21600") // 3600), "whop_campaign_history": history,
+        "whop_alert_channel": channel, "share_link_log_channel": (await run(db.get_setting, "share_link_log_channel_id", "")) or "", "whop_active_report_interval_hours": max(1, int((await run(db.get_setting, "whop_active_report_interval_seconds", "21600")) or "21600") // 3600),
+        "redeem_auto_kick_enabled": (await run(db.get_setting, "redeem_auto_kick_enabled", "0")) == "1",
+        "redeem_grace_hours": await run(db.get_setting, "redeem_auto_kick_grace_hours", "24"), "whop_campaign_history": history,
         "whop_monitor_status": {**_WHOP_MONITOR_STATUS, "last_attempt_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_attempt"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_attempt") else "Never"), "last_poll_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_poll"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_poll") else "Never"), "last_success_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_success"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_success") else "Never")}, "whop_monitor_poll_seconds": max(180, int(os.getenv("WHOP_ALERT_POLL_SECONDS", "300"))),
         "nav_path": "/whop-campaigns",
     })
@@ -5649,7 +5651,20 @@ async def whop_alerts_save(request):
     await run(db.set_setting, "whop_alert_channel_id", channel)
     await run(db.set_setting, "share_link_log_channel_id", link_log_channel)
     await run(db.set_setting, "whop_active_report_interval_seconds", str(interval_hours * 3600))
-    flash(request, "Whop and link audit dashboard settings saved.")
+    auto_kick = "1" if form.get("redeem_auto_kick") else "0"
+    try:
+        grace_hours = int(str(form.get("redeem_grace_hours", "24")).strip())
+        if not 1 <= grace_hours <= 168:
+            raise ValueError
+    except ValueError:
+        flash(request, "Auto-kick grace period must be between 1 and 168 hours.")
+        return redirect("/whop-campaigns")
+    prior = await run(db.get_setting, "redeem_auto_kick_enabled", "0")
+    await run(db.set_setting, "redeem_auto_kick_enabled", auto_kick)
+    await run(db.set_setting, "redeem_auto_kick_grace_hours", str(grace_hours))
+    if auto_kick == "1" and prior != "1":
+        await run(db.set_setting, "redeem_auto_kick_enabled_at", str(time.time()))
+    flash(request, "Whop, link audit, and redeem enforcement settings saved.")
     return redirect("/whop-campaigns")
 
 
