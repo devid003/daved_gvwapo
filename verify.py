@@ -24,7 +24,8 @@ run = asyncio.to_thread
 
 BRAND = "David_5522 Verifier"
 BLURPLE = 0x2747C7
-CODE_TTL = 600  # a DM'd code stays valid for 10 minutes
+CODE_TTL = 600  # manual code lifetime
+GATE_CODE_TTL = 3600  # gateway-issued code lifetime
 _CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no confusing 0/O/1/I/L
 
 
@@ -44,6 +45,14 @@ def panel_ch(gid: int) -> int:
 
 def role_id(gid: int) -> int:
     return _get_id("vrf_role", gid)
+
+
+def gateway_guild(community_gid: int) -> int:
+    return _get_id("vrf_gateway", community_gid)
+
+
+def community_for_gateway(gateway_gid: int) -> int:
+    return _get_id("vrf_gatecom", gateway_gid)
 
 
 # ------------------------- codes (per member, short-lived) -------------------------
@@ -107,25 +116,24 @@ class _CodeModal(discord.ui.Modal):
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
         typed = str(self.code.value).strip().upper()
-        gid = interaction.guild_id or 0
-        ok = await run(_check_code, gid, interaction.user.id, typed)
-        if not ok:
-            await interaction.followup.send(
-                "That code is wrong or expired. Tap **Verify** to get a fresh one.",
-                ephemeral=True)
-            await _send_verification_log(interaction, "FAILED", "Invalid, expired, or account-mismatched code.")
+        redeemed_gid = interaction.guild_id or 0
+        community_gid = await run(community_for_gateway, redeemed_gid) or redeemed_gid
+        if redeemed_gid != community_gid:
+            await interaction.followup.send("Redeem this Gateway-issued code in the configured Community server.", ephemeral=True)
             return
-        # Code is valid - grant the role right away.
-        ok_grant, detail = await grant_and_clear(gid, interaction.user.id)
+        ok = await run(_check_code, community_gid, interaction.user.id, typed)
+        if not ok:
+            await interaction.followup.send("That code is wrong or expired. Rejoin the Gateway server to get a fresh code.", ephemeral=True)
+            await _send_verification_log(interaction, "FAILED", "Invalid, expired, or account-mismatched gateway code.")
+            return
+        ok_grant, detail = await grant_and_clear(community_gid, interaction.user.id)
         if ok_grant:
-            await interaction.followup.send(
-                "Verified! You now have access. Welcome!", ephemeral=True)
-            await _send_verification_log(interaction, "SUCCESS", f"Code {typed} redeemed - {detail}.")
+            await interaction.followup.send("Gateway verification complete. Your Community role has been granted!", ephemeral=True)
+            await _send_verification_log(interaction, "SUCCESS", f"Gateway code redeemed - {detail}.")
         else:
-            await interaction.followup.send(
-                "Your code is valid, but I couldn't give you the role automatically. "
-                f"Please tell the admin. (Details: {detail})", ephemeral=True)
-            await _send_verification_log(interaction, "FAILED", f"Code {typed} redeemed but grant failed - {detail}.")
+            await run(_store_code, community_gid, interaction.user.id, typed, GATE_CODE_TTL)
+            await interaction.followup.send("Code is valid, but role grant failed. Admin must fix the role/bot permissions; your code is preserved for retry.", ephemeral=True)
+            await _send_verification_log(interaction, "FAILED", f"Role grant failed - {detail}.")
 
 
 async def _send_verification_log(interaction: discord.Interaction, status: str, details: str) -> None:
@@ -172,8 +180,9 @@ async def _notify_owner_pending(guild, member, code: str) -> None:
 
 
 async def grant_and_clear(gid: int, uid: int) -> tuple:
-    """Grant the verifier role to the member in this server, and DM them. Returns (ok, detail)."""
-    guild = bot.get_guild(gid)
+    """Grant the role in the Community, then remove the member from Gateway."""
+    community_gid = gid
+    guild = bot.get_guild(community_gid)
     if guild is None:
         return False, "I'm not in that server (or it's unavailable)."
     rid = await run(role_id, gid)
@@ -197,6 +206,25 @@ async def grant_and_clear(gid: int, uid: int) -> tuple:
             detail.append("couldn't grant the role (check Manage Roles and role order)")
         except discord.HTTPException:
             detail.append("role grant error")
+    # On successful role grant, remove the member from the configured gateway.
+    if any("granted" in d for d in detail):
+        gwid = await run(gateway_guild, community_gid)
+        gateway = bot.get_guild(gwid) if gwid else None
+        if gateway:
+            gm = gateway.get_member(uid)
+            if gm is None:
+                try:
+                    gm = await gateway.fetch_member(uid)
+                except (discord.NotFound, discord.HTTPException):
+                    gm = None
+            if gm:
+                try:
+                    await gm.kick(reason="Verified in Community server")
+                    detail.append("removed from Gateway")
+                except discord.Forbidden:
+                    detail.append("couldn't remove from Gateway (bot needs Kick Members)")
+                except discord.HTTPException:
+                    detail.append("Gateway removal failed")
     # let the member know
     if member is not None and any("granted" in d for d in detail):
         try:
@@ -208,6 +236,48 @@ async def grant_and_clear(gid: int, uid: int) -> tuple:
             pass
     ok = any("granted" in d for d in detail)
     return ok, "; ".join(detail) or "nothing to do"
+
+
+async def _on_gateway_join(member):
+    """Issue an account-bound code only when the user joins the configured Gateway."""
+    try:
+        community_gid = await run(community_for_gateway, member.guild.id)
+        if not community_gid:
+            return
+        code = _new_code()
+        await run(_store_code, community_gid, member.id, code, GATE_CODE_TTL)
+        invite = await run(db.get_setting, f"vrf_invite:{community_gid}", "")
+        desc = f"Gateway join detected. Your one-time verification code:\n\n**{code}**\n"
+        if invite:
+            desc += f"\nJoin the Community server: {invite}\n"
+        desc += "\nRedeem this code in the Community server's verification panel. It expires in 60 minutes."
+        embed = discord.Embed(title="Your Gateway verification code", description=desc, color=BLURPLE)
+        embed.set_author(name=BRAND)
+        await member.send(embed=embed)
+    except discord.Forbidden:
+        log.warning("Gateway verification code DM blocked for %s", member.id)
+    except Exception:
+        log.exception("Gateway join verification handler failed")
+
+
+def _install_join_handler():
+    existing = getattr(bot, "on_member_join", None)
+    if existing is None:
+        setattr(bot, "on_member_join", _on_gateway_join)
+        return
+    async def chained(member):
+        try:
+            await existing(member)
+        except Exception:
+            log.exception("Existing on_member_join handler failed")
+        try:
+            await _on_gateway_join(member)
+        except Exception:
+            log.exception("Verifier gateway join handler failed")
+    setattr(bot, "on_member_join", chained)
+
+
+_install_join_handler()
 
 
 # ------------------------- dispatch (called from prompt_commands.on_interaction for "vrf:" ids) -------------------------
