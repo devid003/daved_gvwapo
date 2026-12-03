@@ -2611,6 +2611,13 @@ async def name_history_page(request):
         "csrf": csrf_token(request), "flash": request.session.pop("flash", None)})
 
 
+async def commands_page(request):
+    if not authed(request):
+        return redirect("/login")
+    ctx = {"csrf": csrf_token(request), "flash": request.session.pop("flash", None), "nav_path": "/commands"}
+    return templates.TemplateResponse("commands.html", {"request": request, **ctx})
+
+
 async def prompts_page(request):
     if not authed(request):
         return redirect("/login")
@@ -5574,6 +5581,7 @@ app = Starlette(
         Route("/member/unwarn", member_unwarn, methods=["POST"]),
         Route("/member/export", member_export),
         Route("/name-history", name_history_page),
+        Route("/commands", commands_page),
         Route("/prompts", prompts_page),
         Route("/prompts/add", prompt_add, methods=["POST"]),
         Route("/prompts/edit", prompt_edit, methods=["POST"]),
