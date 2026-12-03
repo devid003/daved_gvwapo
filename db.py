@@ -1946,6 +1946,18 @@ def save_deny_reason(join_id: int, reason: str, dm: bool) -> None:
         row.reason, row.dm = reason or "", 1 if dm else 0
 
 
+def set_discord_member_banned(guild_id: int, user_id: int, banned: bool = True) -> None:
+    with Session.begin() as s:
+        rows = list(s.scalars(select(JoinRequest).where(JoinRequest.guild_id==int(guild_id), JoinRequest.user_id==int(user_id))))
+        if rows:
+            for row in rows:
+                row.status = "banned" if banned else "approved"
+                row.decided_at = utcnow()
+        else:
+            s.add(JoinRequest(guild_id=int(guild_id), user_id=int(user_id), username=str(user_id),
+                              status="banned" if banned else "approved", joined_at=utcnow(), decided_at=utcnow()))
+
+
 def discord_user_is_banned(discord_user_id: int) -> bool:
     if not discord_user_id:
         return False
