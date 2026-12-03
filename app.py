@@ -618,6 +618,8 @@ async def verifier_page(request):
         "channel": await run(db.get_setting, f"vrf_channel:{gid}", "") if gid else "",
         "role": await run(db.get_setting, f"vrf_role:{gid}", "") if gid else "",
         "log_channel": await run(db.get_setting, f"vrf_log_channel:{gid}", "") if gid else "",
+        "gateway": await run(db.get_setting, f"vrf_gateway:{gid}", "") if gid else "",
+        "invite": await run(db.get_setting, f"vrf_invite:{gid}", "") if gid else "",
         "panel_posted": bool(await run(db.get_setting, f"vrf_panel_msg:{gid}", "")) if gid else False,
         "nav_path": "/verify",
     })
@@ -629,15 +631,22 @@ async def verify_save(request):
         return resp
     gid = parse_id(form.get("guild_id")) or 0
     if gid:
-        ch = str(form.get("channel", "")).strip()
-        role = str(form.get("role", "")).strip()
+        ch, role = str(form.get("channel", "")).strip(), str(form.get("role", "")).strip()
         log_channel = str(form.get("log_channel", "")).strip()
+        gateway = str(form.get("gateway", "")).strip()
+        invite = str(form.get("invite", "")).strip()[:300]
         await run(db.set_setting, f"vrf_channel:{gid}", ch if ch.isdigit() else "")
         await run(db.set_setting, f"vrf_role:{gid}", role if role.isdigit() else "")
         await run(db.set_setting, f"vrf_log_channel:{gid}", log_channel if log_channel.isdigit() else "")
-        flash(request, "Verification settings saved.")
+        await run(db.set_setting, f"vrf_invite:{gid}", invite)
+        old_gateway = await run(db.get_setting, f"vrf_gateway:{gid}", "")
+        await run(db.set_setting, f"vrf_gateway:{gid}", gateway if gateway.isdigit() else "")
+        if old_gateway.isdigit() and old_gateway != gateway:
+            await run(db.set_setting, f"vrf_gatecom:{old_gateway}", "")
+        if gateway.isdigit():
+            await run(db.set_setting, f"vrf_gatecom:{gateway}", str(gid))
+        flash(request, "Gateway verification settings saved.")
     return redirect(f"/verify?guild_id={gid}" if gid else "/verify")
-
 
 async def verify_approve(request):
     import verify as vmod
