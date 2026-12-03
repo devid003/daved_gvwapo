@@ -339,6 +339,20 @@ class PendingVerification(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
 
+class VerificationAudit(Base):
+    __tablename__ = "verification_audit"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, index=True, default=0)
+    discord_id: Mapped[int] = mapped_column(BigInteger, index=True, default=0)
+    username: Mapped[str] = mapped_column(String(200), default="")
+    display_name: Mapped[str] = mapped_column(String(200), default="")
+    avatar_url: Mapped[str] = mapped_column(String(500), default="")
+    status: Mapped[str] = mapped_column(String(32), default="")
+    code: Mapped[str] = mapped_column(String(32), default="")
+    details: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
 class ImageGen(Base):
     """One image a member made with the tutorials page image generator."""
     __tablename__ = "image_gens"
@@ -1366,6 +1380,25 @@ def delete_device_reset_request(rid: int) -> None:
 
 
 # ---------- pending verifications (redeem -> admin approves) ----------
+def record_verification_audit(guild_id: int, discord_id: int, username: str, display_name: str, avatar_url: str, status: str, code: str = "", details: str = "") -> int:
+    with Session.begin() as s:
+        row = VerificationAudit(guild_id=guild_id or 0, discord_id=discord_id or 0,
+            username=(username or "")[:200], display_name=(display_name or "")[:200],
+            avatar_url=(avatar_url or "")[:500], status=(status or "")[:32],
+            code=(code or "")[:32], details=(details or "")[:4000], created_at=utcnow())
+        s.add(row)
+        s.flush()
+        return row.id
+
+
+def list_verification_audit(guild_id: int = 0, limit: int = 100) -> list:
+    with Session() as s:
+        q = select(VerificationAudit)
+        if guild_id:
+            q = q.where(VerificationAudit.guild_id == guild_id)
+        return list(s.scalars(q.order_by(VerificationAudit.created_at.desc()).limit(limit)))
+
+
 def add_pending_verification(guild_id: int, discord_id: int, discord_name: str, code: str) -> int:
     """Create (or refresh) a pending verification for this member in this community server."""
     with Session.begin() as s:
