@@ -136,6 +136,38 @@ async def _redeem_reply(gid: int, user) -> dict:
                        "or **Open tutorials** to watch on the website."}
 
 
+async def _grant_whop_access_role(interaction: discord.Interaction) -> str:
+    """Assign the configured private-channel access role after a valid redeem."""
+    gid = interaction.guild_id or 0
+    if not gid or interaction.guild is None:
+        return ""
+    role_id = (await run(db.get_setting, f"whop_access_role:{gid}", "") or "").strip()
+    channel_id = (await run(db.get_setting, f"whop_access_channel:{gid}", "") or "").strip()
+    if not role_id.isdigit() or not channel_id.isdigit():
+        return ""
+    guild = interaction.guild
+    role = guild.get_role(int(role_id))
+    channel = guild.get_channel(int(channel_id))
+    if role is None or channel is None:
+        log.warning("Configured Whop role/channel not found in guild %s", gid)
+        return " Code redemption succeeded, but the configured Whop access role/channel is missing; please contact an admin."
+    member = interaction.user
+    if not isinstance(member, discord.Member):
+        try:
+            member = await guild.fetch_member(interaction.user.id)
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            return " Code redeemed, but I couldn't fetch your server membership to assign the Whop role."
+    if role in member.roles:
+        return " Your Whop channel role was already assigned."
+    try:
+        await member.add_roles(role, reason="Successful access-code redemption: Whop private channel access")
+        return " Whop private-channel access role assigned."
+    except (discord.Forbidden, discord.HTTPException) as exc:
+        log.warning("Whop access role assignment failed guild=%s member=%s role=%s: %s",
+                    gid, member.id, role.id, exc)
+        return " Code redeemed, but role assignment failed. Please contact an admin to check bot Manage Roles and role hierarchy."
+
+
 async def _send_redeem_log(interaction: discord.Interaction, raw_code: str, number: int) -> None:
     """Send a successful redeem event to the admin-selected Discord channel, if enabled."""
     gid = interaction.guild_id or 0
@@ -193,6 +225,7 @@ class AccessCodeModal(discord.ui.Modal):
             except Exception:
                 log.exception("Could not set nickname after redeem for %s", interaction.user.id)
             await _send_redeem_log(interaction, str(self.code.value), number)
+            msg += await _grant_whop_access_role(interaction)
         await interaction.followup.send(msg, ephemeral=True)
 
 
