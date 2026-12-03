@@ -118,15 +118,19 @@ class _CodeModal(discord.ui.Modal):
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
         typed = str(self.code.value).strip().upper()
-        ok = await run(_check_code, interaction.guild_id, interaction.user.id, typed)
+        # When they redeem inside the gateway/verifier server, the code and the pending both belong to
+        # its destination community (where the role is granted). Redeeming in the community uses it directly.
+        redeemed_in = interaction.guild_id or 0
+        target = await run(community_for_gateway, redeemed_in) or redeemed_in
+        ok = await run(_check_code, target, interaction.user.id, typed)
         if not ok:
             await interaction.followup.send(
-                "That code is wrong or expired. Get a fresh one from the gateway (or tap **Verify**).",
+                "That code is wrong or expired. Get a fresh one by rejoining the verifier (or tap **Verify**).",
                 ephemeral=True)
             await _send_verification_log(interaction, "FAILED", "Invalid, expired, or account-mismatched code.")
             return
         # Code is valid: queue the member for manual approval instead of granting the role now.
-        await run(db.add_pending_verification, interaction.guild_id or 0, interaction.user.id,
+        await run(db.add_pending_verification, target, interaction.user.id,
                   str(interaction.user), typed)
         await interaction.followup.send(
             "Code accepted! You're now waiting for admin approval. You'll get access as soon as you're approved.",
@@ -281,12 +285,18 @@ _install("on_member_join", _on_gateway_join)
 
 # ------------------------- dispatch (called from prompt_commands.on_interaction for "vrf:" ids) -------------------------
 async def _already_verified(interaction: discord.Interaction) -> bool:
-    """True if the member already has the configured verification role."""
-    rid = await run(role_id, interaction.guild_id or 0)
+    """True if the member already holds the role in the destination community (so they can't re-verify)."""
+    redeemed_in = interaction.guild_id or 0
+    community = await run(community_for_gateway, redeemed_in) or redeemed_in
+    rid = await run(role_id, community)
     if not rid:
         return False
-    roles = getattr(interaction.user, "roles", [])
-    return any(getattr(r, "id", 0) == rid for r in roles)
+    if community == redeemed_in:
+        roles = getattr(interaction.user, "roles", [])
+        return any(getattr(r, "id", 0) == rid for r in roles)
+    guild = bot.get_guild(community)
+    member = guild.get_member(interaction.user.id) if guild else None
+    return bool(member and any(r.id == rid for r in member.roles))
 
 
 async def on_component(interaction: discord.Interaction, cid: str):
@@ -299,7 +309,9 @@ async def on_component(interaction: discord.Interaction, cid: str):
         if cid == "vrf:start":
             await interaction.response.defer(ephemeral=True, thinking=True)
             code = _new_code()
-            await run(_store_code, interaction.guild_id, interaction.user.id, code)
+            # Key the code to the destination community so Redeem finds it, whether tapped in the gateway or community.
+            target = await run(community_for_gateway, interaction.guild_id or 0) or (interaction.guild_id or 0)
+            await run(_store_code, target, interaction.user.id, code)
             e = discord.Embed(
                 title="Your verification code",
                 description=(f"**{code}**\n\nGo back to the server, tap **Redeem**, and enter this code.\n"
