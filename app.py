@@ -2611,37 +2611,50 @@ async def member_warn(request):
 
 
 async def member_ban(request):
-    form, resp = await guarded_post(request)
-    if resp:
-        return resp
-    gid, uid = parse_id(form.get("gid")), parse_id(form.get("uid"))
-    reason = str(form.get("reason", "")).strip()[:500]
-    if not gid or not uid or gid not in await run(db.allowed_guild_ids):
-        flash(request, "Invalid server or Discord user ID.")
-        return redirect("/members")
-    guild = discord_bot.bot.get_guild(gid)
-    if guild is None:
-        flash(request, "Bot is not connected to that server.")
-        return redirect(f"/member?u={uid}&g={gid}")
-    # Isolate Discord's action from database/audit persistence so the dashboard
-    # can report which phase failed instead of surfacing a generic 500.
+    # Catch failures from the complete request path (auth, form parsing, DB,
+    # guild lookup, Discord API, and persistence) so Render logs get a traceback.
+    uid = None
+    gid = None
     try:
-        await guild.ban(discord.Object(id=uid), reason=("Dashboard ban: " + (reason or "No reason provided"))[:512], delete_message_seconds=0)
-    except discord.Forbidden:
-        flash(request, "Ban failed: Discord denied the action. Check Ban Members permission and role hierarchy.")
+        form, resp = await guarded_post(request)
+        if resp:
+            return resp
+        gid, uid = parse_id(form.get("gid")), parse_id(form.get("uid"))
+        reason = str(form.get("reason", "")).strip()[:500]
+        if not gid or not uid or gid not in await run(db.allowed_guild_ids):
+            flash(request, "Invalid server or Discord user ID.")
+            return redirect("/members")
+        guild = discord_bot.bot.get_guild(gid)
+        if guild is None:
+            flash(request, "Bot is not connected to that server.")
+            return redirect(f"/member?u={uid}&g={gid}")
+        try:
+            await guild.ban(discord.Object(id=uid), reason=("Dashboard ban: " + (reason or "No reason provided"))[:512], delete_message_seconds=0)
+        except discord.Forbidden:
+            flash(request, "Ban failed: Discord denied the action. Check Ban Members permission and role hierarchy.")
+            return redirect(f"/member?u={uid}&g={gid}")
+        except discord.HTTPException as exc:
+            log.exception("Discord dashboard ban HTTP failure guild=%s user=%s status=%s", gid, uid, exc.status)
+            flash(request, f"Discord ban failed (HTTP {exc.status}).")
+            return redirect(f"/member?u={uid}&g={gid}")
+        try:
+            await run(db.set_discord_member_banned, gid, uid, True)
+        except Exception:
+            log.exception("Discord ban succeeded but local status persistence failed guild=%s user=%s", gid, uid)
+            flash(request, f"Discord ban succeeded for {uid}, but local access-revocation record failed. Check database logs.")
+            return redirect(f"/member?u={uid}&g={gid}")
+        flash(request, f"Discord user {uid} banned; linked website access revoked.")
         return redirect(f"/member?u={uid}&g={gid}")
-    except discord.HTTPException as exc:
-        log.exception("Discord dashboard ban HTTP failure guild=%s user=%s status=%s", gid, uid, exc.status)
-        flash(request, f"Discord ban failed (HTTP {exc.status}).")
-        return redirect(f"/member?u={uid}&g={gid}")
-    try:
-        await run(db.set_discord_member_banned, gid, uid, True)
     except Exception:
-        log.exception("Discord ban succeeded but local status persistence failed guild=%s user=%s", gid, uid)
-        flash(request, f"Discord ban succeeded for {uid}, but local access-revocation record failed. Check database logs.")
-        return redirect(f"/member?u={uid}&g={gid}")
-    flash(request, f"Discord user {uid} banned; linked website access revoked.")
-    return redirect(f"/member?u={uid}&g={gid}")
+        log.exception("Unhandled dashboard member ban failure guild=%s user=%s", gid, uid)
+        # Do not leak exception details or secrets into the browser.
+        try:
+            if authed(request):
+                flash(request, "Ban request failed unexpectedly. Check Render runtime logs for 'Unhandled dashboard member ban failure'.")
+                return redirect(f"/member?u={uid}&g={gid}" if uid and gid else "/members")
+        except Exception:
+            log.exception("Could not render dashboard ban failure response")
+        return PlainTextResponse("Ban request failed unexpectedly. Check server runtime logs.", status_code=500)
 
 
 async def member_unwarn(request):
