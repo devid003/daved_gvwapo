@@ -4622,10 +4622,11 @@ async def device_resets_page(request):
     rows = [r for r in rows if (r.status or "").lower() != "done"]
     items = []
     for r in rows:
-        locked = await run(db.device_locked, r.username) if r.username else False
-        reset_at = await run(db.device_last_reset_at, r.username) if r.username else None
+        username = await run(db.resolve_web_user_for_discord, r.discord_id, r.discord_name) or r.username
+        locked = await run(db.device_locked, username) if username else False
+        reset_at = await run(db.device_last_reset_at, username) if username else None
         items.append({"id": r.id, "discord_id": r.discord_id, "discord_name": r.discord_name,
-                      "username": r.username, "reason": r.reason, "status": r.status, "locked": locked,
+                      "username": username, "reason": r.reason, "status": r.status, "locked": locked,
                       "when": _ago(r.created_at), "requested_at": r.created_at, "reset_at": reset_at})
     return templates.TemplateResponse(request=request, name="device_resets.html", context={
         "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
@@ -4658,22 +4659,30 @@ async def device_reset_now(request):
     if not uid:
         flash(request, "Enter a valid Discord User ID.")
         return redirect(back)
-    wu = await run(db.get_web_user_by_discord, uid)
-    if wu is None:
-        flash(request, "No website account is linked to that Discord ID.")
+    dname = (req.discord_name if req else "") or ""
+    if not dname:
+        b0 = discord_bot.bot
+        if b0.is_ready():
+            try:
+                uu = b0.get_user(uid) or await b0.fetch_user(uid)
+                dname = str(uu) if uu else ""
+            except Exception:  # noqa: BLE001
+                dname = ""
+    username = await run(db.resolve_web_user_for_discord, uid, dname)
+    if not username:
+        flash(request, "No website account is linked to that Discord ID. Use 'Link website account to Discord' below.")
         return redirect(back)
-    remaining = await run(db.device_reset_cooldown_seconds, wu.username, 17)
+    remaining = await run(db.device_reset_cooldown_seconds, username, 17)
     if remaining:
         total_minutes = (remaining + 59) // 60
         hours, minutes = divmod(total_minutes, 60)
         flash(request, f"Reset blocked. {hours}h {minutes}m remaining in the 17-hour cooldown.")
         return redirect(back)
-    req = await run(db.get_device_reset_request, rid) if rid else None
     reason = req.reason if req and req.reason else "Admin-initiated reset without a member request"
-    await run(db.device_reset, wu.username)
+    await run(db.device_reset, username)
     await run(db.mark_device_requests_done, uid)
     await run(db.add_device_log, "web", "", "", "device_reset",
-              f"STATUS: DONE | CODE: NOT REQUIRED (admin reset) | Admin reset device lock for {wu.username} "
+              f"STATUS: DONE | CODE: NOT REQUIRED (admin reset) | Admin reset device lock for {username} "
               f"(Discord ID {uid}) | NEXT RESET: 17 HOURS | MEMBER REASON: {reason}",
               "device-resets", request.headers.get("user-agent", ""), _client_ip(request))
     note = ""
@@ -4687,7 +4696,7 @@ async def device_reset_now(request):
             await u.send(embed=e)
         except (discord.Forbidden, discord.HTTPException, discord.NotFound):
             note = " (couldn't DM them)"
-    flash(request, f"Reset the device for {wu.username}." + note)
+    flash(request, f"Reset the device for {username}." + note)
     return redirect(back)
 
 
@@ -4709,9 +4718,9 @@ async def device_reset_send_code(request):
     if not uid:
         flash(request, "Enter a valid Discord User ID.")
         return redirect(back)
-    wu = await run(db.get_web_user_by_discord, uid)
-    if wu is not None:
-        remaining = await run(db.device_reset_cooldown_seconds, wu.username, 17)
+    username = await run(db.resolve_web_user_for_discord, uid, (req.discord_name if req else ""))
+    if username:
+        remaining = await run(db.device_reset_cooldown_seconds, username, 17)
         if remaining:
             total_minutes = (remaining + 59) // 60
             hours, minutes = divmod(total_minutes, 60)

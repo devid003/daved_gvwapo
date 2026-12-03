@@ -1027,6 +1027,32 @@ def link_web_user_discord(username: str, discord_user_id: int, discord_name: str
 
 
 
+def resolve_web_user_for_discord(discord_user_id: int, discord_name: str = "") -> str:
+    """The website username linked to this Discord ID. If none is linked yet, auto-link an
+    unlinked account whose saved Discord name matches exactly (only when it's unambiguous),
+    so matching keeps working without manual linking. Returns '' if nothing matches."""
+    if not discord_user_id:
+        return ""
+    with Session.begin() as s:
+        u = s.scalars(select(WebUser).where(WebUser.discord_user_id == discord_user_id)).first()
+        if u is not None:
+            return u.username
+        name = (discord_name or "").strip()
+        if name:
+            cands = list(s.scalars(select(WebUser).where(
+                func.lower(WebUser.discord_name) == name.lower(),
+                WebUser.discord_user_id == 0)))
+            if len(cands) == 1:                      # unambiguous: safe to auto-link
+                cands[0].discord_user_id = discord_user_id
+                uname = cands[0].username
+                for req in s.scalars(select(DeviceResetRequest).where(
+                        DeviceResetRequest.discord_id == discord_user_id,
+                        DeviceResetRequest.status != "done")):
+                    req.username = uname
+                return uname
+    return ""
+
+
 def get_web_user_by_id(uid: int):
     with Session() as s:
         u = s.get(WebUser, uid)
