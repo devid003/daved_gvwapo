@@ -5658,9 +5658,19 @@ async def _whop_campaign_monitor():
     # without requiring an environment variable or restarting the service.
     poll_seconds = max(180, int(os.getenv("WHOP_ALERT_POLL_SECONDS", "300")))
     import urllib.request
-    first_pass = await run(db.get_setting, "whop_campaign_ids", "")
-    known = set(x for x in first_pass.split(",") if x)
-    initialized = bool(first_pass)
+    # Rebuild dedupe from successfully delivered history, not the old IDs set:
+    # previous versions baselined feed campaigns without notifying, suppressing them forever.
+    history_raw = await run(db.get_setting, "whop_campaign_history", "[]")
+    try:
+        delivered_history = json.loads(history_raw or "[]")
+        if not isinstance(delivered_history, list):
+            delivered_history = []
+    except Exception:
+        delivered_history = []
+    known = {str(item.get("id")) for item in delivered_history if isinstance(item, dict) and item.get("id")}
+    await run(db.set_setting, "whop_campaign_ids", ",".join(known))
+    initialized = True
+    log.info("Whop monitor initialized with %d previously delivered campaign IDs.", len(known))
     while True:
         try:
             channel_raw = (await run(db.get_setting, "whop_alert_channel_id", "")).strip()
@@ -5677,19 +5687,16 @@ async def _whop_campaign_monitor():
                 raise ValueError("Unexpected campaign feed shape")
             active = [x for x in campaigns if isinstance(x, dict) and x.get("id") and x.get("status","active") == "active"]
             ids = {str(x["id"]) for x in active}
-            if not initialized:
-                known.update(ids)
-                initialized = True
-                log.info("Whop monitor initialized with %d existing campaigns; no historic alerts sent.", len(ids))
-            else:
-                fresh = [x for x in active if str(x["id"]) not in known]
-                fresh.sort(key=lambda x: str(x.get("listed_at") or x.get("created_at") or ""))
-                channel = None
-                if fresh and channel_id:
-                    channel = discord_bot.bot.get_channel(channel_id)
-                    if channel is None:
-                        channel = await discord_bot.bot.fetch_channel(channel_id)
-                for campaign in (fresh[:30] if channel is not None else []):
+            fresh = [x for x in active if str(x["id"]) not in known]
+            fresh.sort(key=lambda x: str(x.get("listed_at") or x.get("created_at") or ""))
+            channel = None
+            if fresh and channel_id:
+                channel = discord_bot.bot.get_channel(channel_id)
+                if channel is None:
+                    channel = await discord_bot.bot.fetch_channel(channel_id)
+            if fresh and not channel_id:
+                log.warning("Whop found %d unreported campaigns, but no alert channel is configured.", len(fresh))
+            for campaign in (fresh[:30] if channel is not None else []):
                     reward = campaign.get("reward") or {}
                     budget = campaign.get("budget") or {}
                     org = campaign.get("organization") or {}
