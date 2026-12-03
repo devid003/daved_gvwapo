@@ -5738,7 +5738,9 @@ async def _whop_campaign_monitor():
                     })
                     await run(db.set_setting, "whop_campaign_history", json.dumps(history[:100], ensure_ascii=False))
                     known.add(str(campaign["id"]))
-                known.update(ids)
+                # Do NOT mark every feed ID as seen here. If the channel is unset,
+                # inaccessible, or send fails, leave fresh IDs pending so a later poll
+                # retries delivery after the channel is configured/recovered.
             # Keep a bounded persistent dedupe set across restarts/deploys.
             known = set(list(known)[-2500:])
             await run(db.set_setting, "whop_campaign_ids", ",".join(known))
