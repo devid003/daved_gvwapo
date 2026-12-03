@@ -5804,6 +5804,7 @@ app = Starlette(
     routes=[
         Route("/", index),
         Route("/whop-campaigns", whop_campaigns_page),
+        Route("/dashboard/whop-campaigns", whop_campaigns_page),
         Route("/login", login, methods=["GET", "POST"]),
         Route("/logout", logout, methods=["POST"]),
         Route("/usage", usage),
