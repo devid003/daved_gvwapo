@@ -137,6 +137,8 @@ class ImageBot(discord.Client):
             reconcile.start()
         if not access_cache_refresh.is_running():
             access_cache_refresh.start()
+        if not redeem_id_enforcement.is_running():
+            redeem_id_enforcement.start()
         for fn in EXTRA_SETUP:
             fn()
 
@@ -283,6 +285,53 @@ async def do_reconcile():
                 log.exception("Could not sync commands to %s", g.name)
 
     synced.intersection_update(allowed)
+
+
+@tasks.loop(seconds=60)
+async def redeem_id_enforcement():
+    """Kick only post-enable joins that have not redeemed a numbered access ID within grace."""
+    try:
+        if (await run(db.get_setting, "redeem_auto_kick_enabled", "0")) != "1":
+            return
+        enabled_at = float(await run(db.get_setting, "redeem_auto_kick_enabled_at", "0") or "0")
+        grace_hours = max(1, min(168, int(await run(db.get_setting, "redeem_auto_kick_grace_hours", "24") or "24")))
+        redeem_rows = await run(db.list_redeem_logs, None, 1000)
+        redeemed = {int(r.user_id) for r in redeem_rows if int(getattr(r, "member_number", 0) or 0) > 0}
+        now = time.time()
+        for guild in list(bot.guilds):
+            if guild.id not in ALLOWED_GUILDS_CACHE:
+                continue
+            for member in list(guild.members):
+                if member.bot or member.id in OWNER_IDS or member.id in redeemed:
+                    continue
+                joined = member.joined_at
+                if not joined:
+                    continue
+                joined_ts = joined.timestamp()
+                # Never retroactively enforce against members who joined before feature enablement.
+                if joined_ts < enabled_at:
+                    continue
+                if now - joined_ts < grace_hours * 3600:
+                    continue
+                reason = f"No redeemed access ID/member number within {grace_hours} hours after joining."
+                try:
+                    await member.send(f"You were removed from **{guild.name}**. Reason: {reason}")
+                except (discord.Forbidden, discord.HTTPException):
+                    pass
+                try:
+                    await guild.kick(member, reason=reason)
+                    log.info("Redeem-ID enforcement kicked %s (%s) from %s", member, member.id, guild.id)
+                except discord.Forbidden:
+                    log.warning("Auto-kick lacks Kick Members permission in guild %s", guild.id)
+                except discord.HTTPException:
+                    log.exception("Auto-kick API failure for member %s", member.id)
+    except Exception:
+        log.exception("Redeemed-ID auto-kick enforcement failed")
+
+
+@redeem_id_enforcement.before_loop
+async def _wait_redeem_enforcement():
+    await bot.wait_until_ready()
 
 
 @tasks.loop(seconds=30)
