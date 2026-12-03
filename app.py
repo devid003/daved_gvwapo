@@ -3020,6 +3020,27 @@ def member_authed(request) -> bool:
     return bool(request.session.get("member"))
 
 
+class DiscordBanWebsiteGate(BaseHTTPMiddleware):
+    """Block banned Discord-linked member accounts across all member website routes."""
+    async def dispatch(self, request, call_next):
+        username = request.session.get("member") if hasattr(request, "session") else None
+        if username:
+            try:
+                web_user = await run(db.get_web_user, str(username))
+                uid = int(getattr(web_user, "discord_user_id", 0) or 0) if web_user else 0
+                if uid and await run(db.discord_user_is_banned, uid):
+                    request.session.pop("member", None)
+                    if request.url.path.startswith("/api/"):
+                        return JSONResponse({"ok": False, "error": "website_access_revoked", "message": "Your linked Discord account is banned; website access has been revoked."}, status_code=403)
+                    return HTMLResponse("""<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Access revoked</title></head><body style="background:#101522;color:#eef;padding:40px;font:16px system-ui"><main style="max-width:620px;margin:auto"><h1>Website access revoked</h1><p>Your linked Discord account has been banned from the server. Access to member features across this website has been blocked.</p><p>If you believe this is an error, contact the server administrator.</p></main></body></html>""", status_code=403)
+            except Exception:
+                log.exception("Discord ban website gate lookup failed; fail closed for member session")
+                request.session.pop("member", None)
+                return PlainTextResponse("Could not verify your Discord access status. Please sign in again later.", status_code=503)
+        return await call_next(request)
+
+
+
 def _valid_username(u: str) -> bool:
     return 3 <= len(u) <= 40 and all(c.isalnum() or c in "_-." for c in u)
 
@@ -5714,6 +5735,7 @@ app = Starlette(
             SessionMiddleware, secret_key=SECRET_KEY, same_site="lax",
             https_only=bool(os.getenv("RENDER")), max_age=60 * 60 * 12,
         ),
+        Middleware(DiscordBanWebsiteGate),
         Middleware(MaintenanceGate)
     ],
     lifespan=lifespan,
