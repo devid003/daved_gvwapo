@@ -51,6 +51,7 @@ def diagnostic(guild: discord.Guild):
         "manage_guild": bool(perms and perms.manage_guild),
         "invites_intent": bool(bot.intents.invites),
         "cached": guild.id in _invite_cache,
+        "invite_count": len(_invite_cache.get(guild.id, {})),
         "api_ok": state.get("ok"),
         "message": state.get("message", "No successful invite fetch recorded yet; use Manual Sync."),
         "last_sync": state.get("at"),
