@@ -2630,7 +2630,12 @@ async def member_ban(request):
     except discord.Forbidden:
         flash(request, "Ban failed: bot needs Ban Members permission and sufficient role hierarchy.")
     except discord.HTTPException as exc:
+        log.exception("Discord dashboard ban HTTP failure guild=%s user=%s status=%s", gid, uid, exc.status)
         flash(request, f"Discord ban failed (HTTP {exc.status}); no success recorded.")
+    except Exception:
+        # Discord may already have accepted the ban before local audit persistence failed.
+        log.exception("Dashboard ban processing failed guild=%s user=%s", gid, uid)
+        flash(request, "Ban request encountered an internal error. Check Render logs and Discord's ban list before retrying.")
     return redirect(f"/member?u={uid}&g={gid}")
 
 
