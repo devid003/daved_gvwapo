@@ -289,25 +289,36 @@ _install("on_member_join", _on_gateway_join)
 
 # ------------------------- dispatch (called from prompt_commands.on_interaction for "vrf:" ids) -------------------------
 async def _already_verified(interaction: discord.Interaction) -> bool:
-    """True if the member already holds the role in the destination community (so they can't re-verify)."""
+    """Check the configured member role in the destination community, including gateway interactions."""
     redeemed_in = interaction.guild_id or 0
     community = await run(community_for_gateway, redeemed_in) or redeemed_in
     rid = await run(role_id, community)
     if not rid:
         return False
+
+    # If the interaction is in the destination server, Discord supplies the member's live roles.
     if community == redeemed_in:
         roles = getattr(interaction.user, "roles", [])
         return any(getattr(r, "id", 0) == rid for r in roles)
+
+    # Gateway flow: check the member in the actual community server, fetching if not cached.
     guild = bot.get_guild(community)
-    member = guild.get_member(interaction.user.id) if guild else None
-    return bool(member and any(r.id == rid for r in member.roles))
+    if guild is None:
+        return False
+    member = guild.get_member(interaction.user.id)
+    if member is None:
+        try:
+            member = await guild.fetch_member(interaction.user.id)
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            return False
+    return any(getattr(r, "id", 0) == rid for r in member.roles)
 
 
 async def on_component(interaction: discord.Interaction, cid: str):
     try:
         if cid in ("vrf:start", "vrf:redeem") and await _already_verified(interaction):
             await interaction.response.send_message(
-                "You cannot generate a code because you already have the role now - you're verified.",
+                "You cannot reverify because you already have the member role. You're already verified!",
                 ephemeral=True)
             return
         if cid == "vrf:start":
