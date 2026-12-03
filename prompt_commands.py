@@ -272,8 +272,19 @@ async def on_interaction(interaction: discord.Interaction):
         await interaction.response.send_message("This bot isn't available in this server.", ephemeral=True)
         return
     which = cid[4:]
-    # Verify / Get prompt access / Redeem are locked behind a one-time access code from the admin.
-    if which in ("verify", "register", "redeem"):
+    # The welcome-panel Verify button runs the real role-based verification flow.
+    if which == "verify":
+        import verify
+        await verify.on_component(interaction, "vrf:start")
+        return
+    # Prompt-code redemption is only available after the configured verification role is present.
+    if which in ("register", "redeem"):
+        import verify
+        verified = interaction.user.id in OWNER_IDS or await verify._already_verified(interaction)
+        if not verified:
+            await interaction.response.send_message(
+                "Verify first using the **Verify** button in the welcome panel. After receiving the verified role, return here to redeem your prompt access code.", ephemeral=True)
+            return
         approved = interaction.user.id in OWNER_IDS or await run(
             db.is_registered_approved, interaction.guild_id, interaction.user.id)
         if not approved:
