@@ -2555,6 +2555,30 @@ async def member_warn(request):
     return redirect(f"/member?u={uid}&g={gid}")
 
 
+async def member_ban(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid, uid = parse_id(form.get("gid")), parse_id(form.get("uid"))
+    reason = str(form.get("reason", "")).strip()[:500]
+    if not gid or not uid or gid not in await run(db.allowed_guild_ids):
+        flash(request, "Invalid server or Discord user ID.")
+        return redirect("/members")
+    guild = discord_bot.bot.get_guild(gid)
+    if guild is None:
+        flash(request, "Bot is not connected to that server.")
+        return redirect(f"/member?u={uid}&g={gid}")
+    try:
+        await guild.ban(discord.Object(id=uid), reason=("Dashboard ban: " + (reason or "No reason provided"))[:512], delete_message_seconds=0)
+        await run(db.set_discord_member_banned, gid, uid, True)
+        flash(request, f"Discord user {uid} banned; linked website access revoked.")
+    except discord.Forbidden:
+        flash(request, "Ban failed: bot needs Ban Members permission and sufficient role hierarchy.")
+    except discord.HTTPException as exc:
+        flash(request, f"Discord ban failed (HTTP {exc.status}); no success recorded.")
+    return redirect(f"/member?u={uid}&g={gid}")
+
+
 async def member_unwarn(request):
     form, resp = await guarded_post(request)
     if resp:
