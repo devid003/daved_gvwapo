@@ -666,6 +666,11 @@ async def verify_approve(request):
     ok, detail = await vmod.grant_and_clear(p.guild_id, p.discord_id)
     if ok:
         await run(db.delete_pending_verification, pid)
+        try:
+            await vmod.send_dashboard_approval_log(p.guild_id, p.discord_id, "APPROVED",
+                                                   f"Admin dashboard approved pending verification #{pid}; {detail}")
+        except Exception:
+            log.exception("Could not send dashboard verification approval log")
         flash(request, f"Approved {p.discord_name}: {detail}.")
     else:
         flash(request, f"Could not fully approve {p.discord_name}: {detail}. Fix it and try again.")
