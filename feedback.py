@@ -83,6 +83,22 @@ class _FeedbackModal(discord.ui.Modal):
         except Exception:
             log.exception("could not save discord feedback")
             fid = 0
+        # Optional owner-selected Logcat channel configured on dashboard /feedback.
+        try:
+            raw_log_ch = await run(db.get_setting, f"fbk_log_channel:{gid}", "") if gid else ""
+            if raw_log_ch.isdigit():
+                channel = interaction.client.get_channel(int(raw_log_ch))
+                if channel is None:
+                    channel = await interaction.client.fetch_channel(int(raw_log_ch))
+                embed = discord.Embed(title="New Feedback", color=COLOR, timestamp=discord.utils.utcnow())
+                embed.add_field(name="Member", value=f"{user} (ID: {user.id})", inline=False)
+                embed.add_field(name="Server", value=f"{guild_name if 'guild_name' in locals() else (interaction.guild.name if interaction.guild else gid)}", inline=False)
+                embed.add_field(name="Contact", value=contact, inline=False)
+                embed.add_field(name="Feedback", value=text[:4000], inline=False)
+                embed.set_footer(text=f"Feedback record #{fid or 'not saved'} · $yndicate Logcat")
+                await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        except Exception:
+            log.exception("could not post feedback to configured Logcat channel")
         subject = f"[Feedback] Discord from {user}"
         guild_name = interaction.guild.name if interaction.guild else str(gid)
         body = (f"New feedback from Discord\n\n"
