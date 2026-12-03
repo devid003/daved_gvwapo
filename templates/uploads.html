@@ -48,6 +48,7 @@
   </div>
 </div>
 {% if flash %}<div class="flash" role="status">{{ flash }}</div>{% endif %}
+<section class="panel"><div class="panel-head"><div><h2>🇺🇸 US Audience — Best Posting Time</h2><p>General cross-platform guidance for content uploads; use your channel analytics to refine it.</p></div><span class="badge live">Live recommendation</span></div><div class="panel-body"><b>Next suggested window: {{ us_posting.label }}</b><p style="margin:6px 0">🇺🇸 {{ us_posting.start_et }} – {{ us_posting.end_et }}<br>🇵🇭 {{ us_posting.start_ph }} – {{ us_posting.end_ph }}</p><p class="muted small">Typical starting windows: {{ us_posting.window_et }}. Current upload/dashboard time is refreshed with the live clock above.</p></div></section>
 
 <section class="panel">
   <div class="panel-head">
