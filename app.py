@@ -1585,7 +1585,12 @@ async def security_decide(request):
         return redirect("/security")
     reason = str(form.get("reason", "")).strip()          # Deny box: why, and whether to DM it to them
     dm = str(form.get("dm", "")) == "1"
-    flash(request, await security.decide(jid, action, reason=reason, dm=dm))
+    try:
+        result = await security.decide(jid, action, reason=reason, dm=dm)
+    except Exception:
+        log.exception("Unhandled security decision error (join_id=%s action=%s)", jid, action)
+        result = "The action hit an internal error. Check Render logs for the matching join_id; no success was reported."
+    flash(request, result)
     return redirect("/security")
 
 
