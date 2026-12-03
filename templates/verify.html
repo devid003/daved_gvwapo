@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Verification{% endblock %}
 {% block content %}
-<div class="head"><div><h1>Verification</h1><p>Members join your <b>Gateway</b> server first and automatically receive a one-time code by DM. They redeem it in your <b>Community</b> server to get the role immediately. Every message shows as <b>David_5522 Verifier</b>.</p></div></div>
+<div class="head"><div><h1>Verification</h1><p>Members click <b>Verify</b> to receive a one-time code by DM, then click <b>Redeem</b> and enter it to receive the configured role. Every message shows as <b>David_5522 Verifier</b>.</p></div></div>
 {% if flash %}<div class="flash" role="status">{{ flash }}</div>{% endif %}
 
 <section class="panel">
-  <div class="panel-head"><div><h2>Settings</h2><p>Configure your Community server's panel, role, Gateway server, and invite link.</p></div><span class="badge">Setup</span></div>
+  <div class="panel-head"><div><h2>Settings</h2><p>Configure the server's verification panel, role, and optional report channel.</p></div><span class="badge">Setup</span></div>
   <div class="panel-body">
     {% if servers %}
     <form method="get" action="/verify" class="row" style="gap:10px;margin:0 0 14px">
@@ -16,14 +16,14 @@
       </label>
     </form>
     {% endif %}
-    <p class="muted small" style="margin:0 0 12px">Enable Developer Mode and copy server/channel/role IDs. The bot must be in BOTH servers, have Manage Roles in Community and Kick Members in Gateway.</p>
+    <p class="muted small" style="margin:0 0 12px">Enable Developer Mode and copy the server/channel/role IDs. The bot needs View Channel, Send Messages, Embed Links, and Manage Roles. Its highest role must be above the role it grants.</p>
     <form method="post" action="/verify/save" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="guild_id" value="{{ gid }}">
       <label class="field" style="margin:0">Panel channel ID<input type="text" name="channel" value="{{ channel }}" placeholder="Where the Redeem panel is posted" inputmode="numeric"></label>
       <label class="field" style="margin:0">Role to grant (ID)<input type="text" name="role" value="{{ role }}" placeholder="e.g. the @Hustler role ID" inputmode="numeric"></label>
-      <label class="field" style="margin:0">Gateway server ID<input type="text" name="gateway" value="{{ gateway }}" placeholder="Server users must join first" inputmode="numeric"></label>
-      <label class="field" style="margin:0">Community invite link<input type="text" name="invite" value="{{ invite }}" placeholder="https://discord.gg/..."></label>
+      
+      
       <label class="field" style="margin:0">Verification report channel ID<input type="text" name="log_channel" value="{{ log_channel }}" placeholder="Channel where redeem/approval reports go" inputmode="numeric"></label>
       <button class="btn primary" style="align-self:end;height:fit-content">Save</button>
     </form>
@@ -40,7 +40,7 @@
       <button class="btn primary">{{ 'Move / repost panel' if panel_posted else 'Post panel' }}</button>
       {% if panel_posted %}<button class="btn" formaction="/verify/panel/remove">Remove</button>{% endif %}
     </form>
-    <p class="muted small" style="margin:14px 0 0">For the role to work, the bot needs <b>Manage Roles</b> and its own role must sit <b>above</b> the role you grant. Gateway join automatically DMs the code and Community invite. Successful redemption grants the role and attempts to remove the member from Gateway.</p>
+    <p class="muted small" style="margin:14px 0 0">For the role to work, the bot needs <b>Manage Roles</b> and its own role must sit <b>above</b> the role you grant. The Verify button sends the code only when clicked. Codes expire after 10 minutes and are bound to the Discord account and this server.</p>
   </div>
 </section>
 {% endblock %}
