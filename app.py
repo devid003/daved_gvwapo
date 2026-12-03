@@ -5644,10 +5644,10 @@ async def whop_alerts_save(request):
     channel = str(form.get("channel_id", "")).strip()
     if channel and not (channel.isdigit() and 15 <= len(channel) <= 20):
         flash(request, "Invalid Discord channel ID.")
-        return redirect("/")
+        return redirect("/whop-campaigns")
     await run(db.set_setting, "whop_alert_channel_id", channel)
     flash(request, "Whop campaign alert channel saved." if channel else "Whop campaign alerts disabled.")
-    return redirect("/")
+    return redirect("/whop-campaigns")
 
 
 async def _whop_campaign_monitor():
