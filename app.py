@@ -2467,7 +2467,8 @@ async def member_trace_page(request):
         return redirect("/login")
     gid = parse_id(request.query_params.get("g")) or _one_guild_id()
     guild = discord_bot.bot.get_guild(gid) if gid and discord_bot.bot.is_ready() else None
-    events = await run(db.list_member_trace, gid, 500) if gid else []\n    shared_locations = await run(db.list_consent_locations, 300)
+    events = await run(db.list_member_trace, gid, 500) if gid else []
+    shared_locations = await run(db.list_consent_locations, 300)
     roster = []
     if guild:
         try:
@@ -2502,7 +2503,8 @@ async def location_share_page(request):
     page = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Share location</title><body style="margin:0;background:#0b0e14;color:#eef1f6;font:16px system-ui;padding:24px"><main style="max-width:620px;margin:8vh auto;background:#151d2b;padding:28px;border-radius:16px;border:1px solid #34415f"><h1>Optional one-time location sharing</h1><p>Your location is NOT collected automatically. If you choose to continue, your browser will ask for GPS permission and the website will send one current latitude/longitude point, accuracy estimate, linked Discord ID and timestamp to the server administrator for security review.</p><p>This is a one-time share, not live tracking. You can decline the browser prompt and nothing is sent.</p><label><input id="consent" type="checkbox"> I understand and voluntarily consent to share my current location once with the site administrator.</label><p><button id="share" style="padding:12px 18px;margin-top:16px">Share current location once</button> <a href="/watch" style="color:#aab4ff">Back</a></p><p id="status" aria-live="polite"></p><input type="hidden" id="csrf" value="CSRF_TOKEN"></main><script>
 const b=document.getElementById('share'),s=document.getElementById('status');b.onclick=()=>{if(!document.getElementById('consent').checked){s.textContent='Please check the consent box first.';return;}if(!navigator.geolocation){s.textContent='This browser does not support GPS location.';return;}b.disabled=true;s.textContent='Waiting for your browser permission…';navigator.geolocation.getCurrentPosition(async p=>{try{const f=new URLSearchParams({csrf:document.getElementById('csrf').value,latitude:String(p.coords.latitude),longitude:String(p.coords.longitude),accuracy:String(p.coords.accuracy)});const r=await fetch('/watch/location-share',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:f,credentials:'same-origin'});const d=await r.json();s.textContent=d.message|| (d.ok?'Location shared once.':'Unable to save.');}catch(e){s.textContent='Could not submit location. Please try again.';}finally{b.disabled=false;}},e=>{s.textContent=e.code===1?'Permission denied; no location was sent.':'Location unavailable; no location was sent.';b.disabled=false;},{enableHighAccuracy:true,timeout:15000,maximumAge:0});};
 </script></body></html>"""
-    page = page.replace("CSRF_TOKEN", html_escape(csrf))\n    return HTMLResponse(page, headers={"Cache-Control":"no-store"})
+    page = page.replace("CSRF_TOKEN", html_escape(csrf))
+    return HTMLResponse(page, headers={"Cache-Control":"no-store"})
 
 
 async def location_share_submit(request):
@@ -5776,7 +5778,9 @@ app = Starlette(
         Route("/watch/aivideo/delete/{filename}", aivideo_delete_1dev, methods=["POST"]),
         Route("/videos/imagine", imagine_settings_save, methods=["POST"]),
         Route("/videos/chat", chat_settings_save, methods=["POST"]),
-        Route("/watch/ping", watch_ping_1dev, methods=["POST"]),\n        Route("/watch/location-share", location_share_page, methods=["GET"]),\n        Route("/watch/location-share", location_share_submit, methods=["POST"]),
+        Route("/watch/ping", watch_ping_1dev, methods=["POST"]),
+        Route("/watch/location-share", location_share_page, methods=["GET"]),
+        Route("/watch/location-share", location_share_submit, methods=["POST"]),
         Route("/viewers", viewers_page),
         Route("/denied", denied_page),
         Route("/banned", banned_page),
