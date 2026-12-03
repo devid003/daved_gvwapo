@@ -5870,19 +5870,11 @@ async def _whop_campaign_monitor():
             _WHOP_MONITOR_STATUS.update(channel_state=channel_state)
             # Send a one-time current-campaign snapshot after startup, even when
             # every item is already in delivery history. This satisfies "report now".
-            if channel is not None and active and (time.time() - last_active_report >= report_interval):
-                latest = sorted(active, key=lambda x: str(x.get("listed_at") or x.get("created_at") or ""), reverse=True)[:10]
-                lines = []
-                for item in latest:
-                    org_name = (item.get("organization") or {}).get("name") or "Unknown brand"
-                    title = str(item.get("title") or "Untitled campaign")[:180]
-                    item_link = str(item.get("link") or "https://contentrewards.com/")
-                    lines.append(f"• **{title}** — {org_name}\n  [View campaign]({item_link})")
-                # Separate active redeemed-ID roster embed, formatted exactly as username ID0017 — ID #17.
+            if time.time() - last_active_report >= report_interval:
+                # Active redeemed-ID roster is independently refreshed to its own configured
+                # Redeemed IDs report channel; it must not depend on campaign channel setup.
                 roster = []
                 try:
-                    # Active roster is rebuilt as a contiguous 1..N list, avoiding gaps
-                    # caused by stale/deleted registrations or duplicate historical logs.
                     redeemed_rows = await run(db.list_redeem_logs, None, 1000)
                     redeemed_map = {}
                     for row in redeemed_rows:
@@ -5892,31 +5884,54 @@ async def _whop_campaign_monitor():
                     active_members = {}
                     for guild in discord_bot.bot.guilds:
                         for member in guild.members:
-                            original_num = redeemed_map.get(member.id)
-                            if original_num and member.id not in active_members:
+                            if redeemed_map.get(member.id) and member.id not in active_members:
                                 active_members[member.id] = member
                     ordered_members = sorted(active_members.values(), key=lambda m: (redeemed_map.get(m.id, 10**9), m.id))
                     for sequential_id, member in enumerate(ordered_members, start=1):
                         roster.append(f"• {member.display_name} ID{sequential_id:04d} — ID #{sequential_id}")
-                    roster_text = "\n".join(roster[:35]) if roster else "No active redeemed members found."
+                    roster_text = "\\n".join(roster[:35]) if roster else "No active redeemed members found."
                 except Exception:
                     log.exception("Active redeemed-ID roster generation failed")
                     roster_text = "Roster lookup failed; see service logs."
-                snapshot = discord.Embed(title="📣 WHOP ACTIVE CAMPAIGNS", description="\n".join(lines)[:4000], color=0x5865F2, timestamp=dt.datetime.now(dt.timezone.utc))
-                snapshot.set_footer(text=f"Syndicate Campaign Monitor • Active listings: {len(active)} • Refresh every {report_interval // 3600}h")
-                active_id_embed = discord.Embed(title="🪪 ACTIVE REDEEMED IDs", description=roster_text[:4000], color=0x2ECC71, timestamp=dt.datetime.now(dt.timezone.utc))
+                now_report = dt.datetime.now(dt.timezone.utc)
+                active_id_embed = discord.Embed(title="🪪 ACTIVE REDEEMED IDs", description=roster_text[:4000], color=0x2ECC71, timestamp=now_report)
                 active_id_embed.add_field(name="Total active redeemed members", value=str(len(roster)), inline=True)
-                campaign_dest_id = str((await run(db.get_setting, "whop_campaign_report_channel_id", "")) or "").strip()
                 redeemed_dest_id = str((await run(db.get_setting, "whop_redeemed_report_channel_id", "")) or "").strip()
-                campaign_report_channel = discord_bot.bot.get_channel(int(campaign_dest_id)) if campaign_dest_id.isdigit() else None
                 redeemed_report_channel = discord_bot.bot.get_channel(int(redeemed_dest_id)) if redeemed_dest_id.isdigit() else None
-                if campaign_report_channel is None or redeemed_report_channel is None:
-                    log.warning("Report channel IDs missing/unresolved; configure both in dashboard.")
-                else:
-                    await campaign_report_channel.send(embed=snapshot)
+                if redeemed_report_channel is None and redeemed_dest_id.isdigit():
+                    try:
+                        redeemed_report_channel = await discord_bot.bot.fetch_channel(int(redeemed_dest_id))
+                    except Exception:
+                        log.exception("Could not resolve Redeemed IDs report channel %s", redeemed_dest_id)
+                if redeemed_report_channel is not None and hasattr(redeemed_report_channel, "send"):
                     await redeemed_report_channel.send(embed=active_id_embed)
+                    log.info("Active redeemed IDs report refreshed in configured channel=%s count=%d", redeemed_dest_id, len(roster))
+                else:
+                    log.warning("Redeemed IDs report channel missing/unresolved; configure Redeemed IDs report channel ID in dashboard.")
+
+                # Campaign snapshot is a separate report and only posts when campaigns exist.
+                if active:
+                    latest = sorted(active, key=lambda x: str(x.get("listed_at") or x.get("created_at") or ""), reverse=True)[:10]
+                    lines = []
+                    for item in latest:
+                        org_name = (item.get("organization") or {}).get("name") or "Unknown brand"
+                        title = str(item.get("title") or "Untitled campaign")[:180]
+                        item_link = str(item.get("link") or "https://contentrewards.com/")
+                        lines.append(f"• **{title}** — {org_name}\\n  [View campaign]({item_link})")
+                    snapshot = discord.Embed(title="📣 WHOP ACTIVE CAMPAIGNS", description="\\n".join(lines)[:4000], color=0x5865F2, timestamp=now_report)
+                    snapshot.set_footer(text=f"Syndicate Campaign Monitor • Active listings: {len(active)} • Refresh every {report_interval // 3600}h")
+                    campaign_dest_id = str((await run(db.get_setting, "whop_campaign_report_channel_id", "")) or "").strip()
+                    campaign_report_channel = discord_bot.bot.get_channel(int(campaign_dest_id)) if campaign_dest_id.isdigit() else None
+                    if campaign_report_channel is None and campaign_dest_id.isdigit():
+                        try:
+                            campaign_report_channel = await discord_bot.bot.fetch_channel(int(campaign_dest_id))
+                        except Exception:
+                            log.exception("Could not resolve campaign report channel %s", campaign_dest_id)
+                    if campaign_report_channel is not None and hasattr(campaign_report_channel, "send"):
+                        await campaign_report_channel.send(embed=snapshot)
+                    else:
+                        log.warning("Campaign report channel missing/unresolved; configure Campaign report channel ID.")
                 last_active_report = time.time()
-                log.info("Whop active-campaign report sent: listed=%d active=%d channel=%s", len(latest), len(active), channel_id)
             if fresh and not channel_id:
                 log.warning("Whop found %d unreported campaigns, but no alert channel is configured.", len(fresh))
             for campaign in (fresh[:30] if channel is not None else []):
