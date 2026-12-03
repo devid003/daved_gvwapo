@@ -5783,7 +5783,25 @@ async def _whop_campaign_monitor():
                     title = str(item.get("title") or "Untitled campaign")[:180]
                     item_link = str(item.get("link") or "https://contentrewards.com/")
                     lines.append(f"• **{title}** — {org_name}\n  [View campaign]({item_link})")
-                snapshot = discord.Embed(title="📣 WHOP ACTIVE CAMPAIGNS — PERIODIC REPORT", description="\n".join(lines)[:4000], color=0x5865F2, timestamp=dt.datetime.now(dt.timezone.utc))
+                # Staff digest includes names and member numbers of redeemed members currently in guild cache.
+                try:
+                    redeemed_rows = await run(db.list_redeem_logs, None, 1000)
+                    redeemed_map = {}
+                    for row in redeemed_rows:
+                        num = int(getattr(row, "member_number", 0) or 0)
+                        if num > 0:
+                            redeemed_map[int(row.user_id)] = num
+                    roster = []
+                    for guild in discord_bot.bot.guilds:
+                        for member in guild.members:
+                            num = redeemed_map.get(member.id)
+                            if num:
+                                roster.append(f"• {member.display_name} — ID #{num}")
+                    lines.append("\\n**ACTIVE REDEEMED MEMBERS (currently in guild):**\\n" +
+                                 ("\\n".join(roster[:35]) if roster else "No active redeemed members found."))
+                except Exception:
+                    log.exception("Active redeemed-ID roster generation failed")
+                snapshot = discord.Embed(title="📣 WHOP CAMPAIGNS + ACTIVE REDEEMED IDs", description="\n".join(lines)[:4000], color=0x5865F2, timestamp=dt.datetime.now(dt.timezone.utc))
                 snapshot.set_footer(text=f"Syndicate Campaign Monitor • Active listings: {len(active)} • Refresh every {report_interval // 3600}h")
                 await channel.send(embed=snapshot)
                 last_active_report = time.time()
