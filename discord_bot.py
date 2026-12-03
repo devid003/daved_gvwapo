@@ -167,7 +167,22 @@ class ImageBot(discord.Client):
         """Audit public HTTP(S) links posted in guild messages to a configured mod log channel."""
         if message.author.bot or message.webhook_id or not message.guild:
             return
-        raw_urls = re.findall(r"https?://[^\\s<>]+|www\\.[^\\s<>]+", message.content or "", flags=re.IGNORECASE)
+        # Inspect message text plus URL-bearing embed metadata and attachments.
+        raw_urls = re.findall(r"https?://[^\s<>]+|www\.[^\s<>]+", message.content or "", flags=re.IGNORECASE)
+        for embed_item in message.embeds:
+            candidates = [getattr(embed_item, "url", None), getattr(embed_item, "title", None),
+                          getattr(embed_item, "description", None)]
+            candidates.extend(field.value for field in embed_item.fields)
+            for candidate_text in candidates:
+                if candidate_text:
+                    raw_urls.extend(re.findall(r"https?://[^\s<>]+|www\.[^\s<>]+", str(candidate_text), flags=re.IGNORECASE))
+            for media in (embed_item.image, embed_item.thumbnail, embed_item.video):
+                media_url = getattr(media, "url", None)
+                if media_url:
+                    raw_urls.append(str(media_url))
+        raw_urls.extend(str(a.url) for a in message.attachments if getattr(a, "url", None))
+        # Deduplicate while preserving order.
+        raw_urls = list(dict.fromkeys(raw_urls))
         if not raw_urls:
             return
         log_channel_id = (await run(db.get_setting, "share_link_log_channel_id", "") or "").strip()
