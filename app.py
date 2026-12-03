@@ -5623,7 +5623,7 @@ async def member_delete(request):
 
 
 # Whop Content Rewards campaign monitor (public listing feed; no account credentials required).
-WHOP_CAMPAIGN_FEED = "https://whop-scraper.omkar.cloud/whop/campaigns/list?sort=newest&page=1"
+WHOP_CAMPAIGN_FEED = os.getenv("WHOP_CAMPAIGN_FEED_URL", "https://whop-scraper.omkar.cloud/whop/campaigns/list?sort=newest&page=1").strip()
 
 async def whop_alerts_save(request):
     form, resp = await guarded_post(request)
