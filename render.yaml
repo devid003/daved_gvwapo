@@ -29,3 +29,7 @@ services:
         sync: false
       - key: CHANNEL_ID
         sync: false
+      - key: WHOP_ALERT_CHANNEL_ID
+        sync: false
+      - key: WHOP_ALERT_POLL_SECONDS
+        value: 300
