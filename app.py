@@ -2043,10 +2043,12 @@ async def public_ip_verify_submit(request):
                      "is_admin": False, "records": []}, status_code=status_code)
 
     if not valid_csrf(request, form):
-        return form_response("Your session expired. Reload and try again.", status_code=400)    ip = request.client.host if request.client else ""
+        return form_response("Your session expired. Reload and try again.", status_code=400)
+    ip = request.client.host if request.client else ""
     if not ip:
         return form_response("Unable to determine the connection IP.", status_code=400)
-    if _too_many("public-ip:" + ip, limit=3, window=3600):        return form_response("Too many submissions. Please try again later.", status_code=429)
+    if _too_many("public-ip:" + ip, limit=3, window=3600):
+        return form_response("Too many submissions. Please try again later.", status_code=429)
     import ipaddress
     try:
         addr = ipaddress.ip_address(ip)
@@ -2545,7 +2547,8 @@ async def verify_page(request):
 
 async def verify_submit(request):
     body = await request.body()
-    if len(body) > 8000:        return JSONResponse({"ok": False, "msg": "Request too large."}, status_code=413)
+    if len(body) > 8000:
+        return JSONResponse({"ok": False, "msg": "Request too large."}, status_code=413)
     try:
         fp = json.loads(body or b"{}")
         if not isinstance(fp, dict):
@@ -3543,7 +3546,8 @@ async def _watch_ctx() -> dict:
 
 async def watch_ping(request):
     """Heartbeat from the tutorials page: marks the member as watching a video."""
-    if not member_authed(request):        return JSONResponse({"ok": False}, status_code=401)
+    if not member_authed(request):
+        return JSONResponse({"ok": False}, status_code=401)
     form, resp = await public_post(request)
     if resp:
         return JSONResponse({"ok": False}, status_code=400)
@@ -5032,7 +5036,8 @@ async def device_reset_now(request):
             try:
                 uu = b0.get_user(uid) or await b0.fetch_user(uid)
                 dname = str(uu) if uu else ""
-            except Exception:  # noqa: BLE001                dname = ""
+            except Exception:  # noqa: BLE001
+                dname = ""
     username = await run(db.resolve_web_user_for_discord, uid, dname)
     if not username:
         flash(request, "No website account is linked to that Discord ID. Use 'Link website account to Discord' below.")
@@ -5041,7 +5046,8 @@ async def device_reset_now(request):
     if remaining:
         total_minutes = (remaining + 59) // 60
         hours, minutes = divmod(total_minutes, 60)
-        flash(request, f"Reset blocked. {hours}h {minutes}m remaining in the 17-hour cooldown.")        return redirect(back)
+        flash(request, f"Reset blocked. {hours}h {minutes}m remaining in the 17-hour cooldown.")
+        return redirect(back)
     reason = req.reason if req and req.reason else "Admin-initiated reset without a member request"
     await run(db.device_reset, username)
     await run(db.mark_device_requests_done, uid)
@@ -5530,7 +5536,8 @@ async def _imagine_monid(request, key: str, prompt: str, ratio: str, model: str,
         out = await autoedit.gpt_picture(key, prompt, ratio, model, refs, "making your image")
         return 200, out
     except autoedit.MemberStop as e:
-        return 402, str(e).replace("press Make it again", "try again").replace("Press Make it again", "Try again")    except autoedit.ProviderError as e:
+        return 402, str(e).replace("press Make it again", "try again").replace("Press Make it again", "Try again")
+    except autoedit.ProviderError as e:
         return 400, f"ChatGPT couldn't make this image: {e.detail[:220].rstrip('.')}."
     except autoedit.Stop as e:
         await _img_problem(f"Monid: {e}")
