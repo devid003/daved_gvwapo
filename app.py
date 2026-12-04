@@ -5970,17 +5970,16 @@ async def _whop_campaign_monitor():
                     audience_items = _whop_audience_requirements(campaign)
                     audience_text = "\n".join(f"• **{label}:** {value}" for label, value in audience_items[:10]) or "Not disclosed in the available campaign feed."
                     body = (
-                        "━━━━━━━━━━━━━━━━━━━━━━\n\n"
-                        f"🎯 **Campaign:** {str(campaign.get('title','Untitled'))[:240]}\n"
-                        f"🏢 **Brand:** {str(org.get('name') or 'Unknown')[:200]}\n"
-                        f"💰 **Reward:** {reward_display[:200]}\n"
-                        f"📊 **Budget Remaining:** {budget_display}\n"
-                        f"🌐 **Platforms:** {platforms[:500]}\n"
-                        f"👥 **Audience Requirements:**\n{audience_text[:1100]}\n"
-                        f"🕒 **Detected:** {detected}\n\n"
-                        ":white_check_mark: **locate byd:** David_5522\n\n"
-                        f"🔗 [**VIEW CAMPAIGN**]({link})\n\n"
-                        "━━━━━━━━━━━━━━━━━━━━━━"
+                        "**🚨 NEW WHOP CAMPAIGN DETECTED**\n\n"
+                        f"**🎯 Campaign:** {str(campaign.get('title','Untitled'))[:240]}\n\n"
+                        f"**🏢 Brand:** {str(org.get('name') or 'Unknown')[:200]}\n\n"
+                        f"**💰 Reward:** {reward_display[:200]}\n\n"
+                        f"**📊 Budget Remaining:** {budget_display}\n\n"
+                        f"**🌐 Platforms:** {platforms[:500]}\n\n"
+                        f"**👥 Audience Requirements**\n{audience_text[:1100]}\n\n"
+                        "**📍 Located by:** David_5522\n\n"
+                        f"**🕒 Detected:** {detected}\n\n"
+                        f"[**VIEW CAMPAIGN**]({link})"
                     )
                     embed = discord.Embed(
                         title="🚨 NEW WHOP CAMPAIGN DETECTED",
