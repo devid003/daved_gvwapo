@@ -29,7 +29,7 @@ engine = create_engine(
     _url,
     pool_pre_ping=True,
     pool_recycle=300,
-    **({"connect_args": {"check_same_thread": False}} if IS_SQLITE else {}),
+    **({"connect_args": {"check_same_thread": False, "timeout": 30}} if IS_SQLITE else {"connect_args": {"connect_timeout": 10, "options": "-c statement_timeout=30000"}}),
 )
 Session = sessionmaker(engine, expire_on_commit=False)
 
