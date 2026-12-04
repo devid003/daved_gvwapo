@@ -1,7 +1,6 @@
 """Discord partnership request panel and email notification flow."""
 import logging
 import discord
-from discord import app_commands
 from discord_bot import bot, OWNER_IDS
 import mailer
 
@@ -58,15 +57,3 @@ class PartnershipModal(discord.ui.Modal):
 
 def register_persistent_view():
     bot.add_view(PartnershipPersistentView())
-
-@bot.tree.command(name="partnershippanel", description="Post the David_5522 partnership application panel")
-@app_commands.guild_only()
-@app_commands.describe(channel="Text channel where the panel should be posted")
-async def partnershippanel_cmd(interaction: discord.Interaction, channel: discord.TextChannel):
-    if not _staff(interaction.user):
-        await interaction.response.send_message("Only the owner or server administrators can post this panel.", ephemeral=True); return
-    embed, view = panel()
-    try: await channel.send(embed=embed, view=view)
-    except (discord.Forbidden, discord.HTTPException):
-        await interaction.response.send_message("I couldn't post there. Check View Channel, Send Messages, and Embed Links permissions.", ephemeral=True); return
-    await interaction.response.send_message(f"Partnership panel posted in {channel.mention}.", ephemeral=True)
