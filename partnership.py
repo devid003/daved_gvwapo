@@ -24,7 +24,6 @@ def panel():
 class PartnershipPersistentView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
-        self.add_item(discord.ui.Button(label="Apply for Partnership", style=discord.ButtonStyle.primary, emoji="🤝", custom_id="partnership:open"))
 
     @discord.ui.button(label="Apply for Partnership", style=discord.ButtonStyle.primary, emoji="🤝", custom_id="partnership:open")
     async def apply_button(self, interaction: discord.Interaction, button: discord.ui.Button):
