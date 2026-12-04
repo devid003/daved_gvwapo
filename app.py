@@ -6330,3 +6330,7 @@ app = Starlette(
     middleware=[Middleware(SessionMiddleware, secret_key=SECRET_KEY)],
     lifespan=lifespan,
 )
+
+# Apply the production secret-path router; without this wrapper the declared
+# AdminPath class is inert and every non-root public/admin URL returns 404.
+app = AdminPath(app)
