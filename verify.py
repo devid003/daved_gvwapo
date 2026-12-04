@@ -94,11 +94,14 @@ def _check_code(gid: int, uid: int, typed: str) -> bool:
 def panel_message():
     e = discord.Embed(
         title="Verify to get access",
-        description="Tap **Verify** once to receive your configured member role and unlock access. No code or redemption is required.",
+        description=("Tap **Verify** to receive your one-time code by DM.\n"
+                    "Then tap **Redeem** and enter the code to receive the configured Hustler role.\n\n"
+                    "Keep DMs open so the code can be delivered."),
         color=BLURPLE)
     e.set_author(name=BRAND)
     v = discord.ui.View(timeout=None)
-    v.add_item(discord.ui.Button(label="Tap to Verify", style=discord.ButtonStyle.success, custom_id="vrf:start"))
+    v.add_item(discord.ui.Button(label="Verify", style=discord.ButtonStyle.success, custom_id="vrf:start"))
+    v.add_item(discord.ui.Button(label="Redeem", style=discord.ButtonStyle.primary, custom_id="vrf:redeem"))
     return e, v
 
 
@@ -298,20 +301,30 @@ async def _already_verified(interaction: discord.Interaction) -> bool:
 
 async def on_component(interaction: discord.Interaction, cid: str):
     try:
-        if cid != "vrf:start":
+        if cid in ("vrf:start", "vrf:redeem") and await _already_verified(interaction):
+            await interaction.response.send_message(
+                "You already have the configured member role and are verified.", ephemeral=True)
             return
-        if await _already_verified(interaction):
-            await interaction.response.send_message("You're already verified and have the member role.", ephemeral=True)
-            return
-        gid = interaction.guild_id or 0
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        ok, detail = await grant_and_clear(gid, interaction.user.id)
-        if ok:
-            await interaction.followup.send("Verification complete. Your configured member role has been granted!", ephemeral=True)
-            await _send_verification_log(interaction, "SUCCESS", f"One-click verification: {detail}.")
+        if cid == "vrf:start":
+            gid = interaction.guild_id or 0
+            code = await run(create_admin_code, gid, interaction.user.id)
+            try:
+                embed = discord.Embed(
+                    title="Your one-time verification code",
+                    description=f"Code: **{code}**\n\nReturn to this server and tap **Redeem**. Enter this code to receive the configured Hustler role. It expires in 10 minutes.",
+                    color=BLURPLE)
+                embed.set_author(name=BRAND)
+                await interaction.user.send(embed=embed)
+                await interaction.response.send_message(
+                    "I've sent your verification code by DM. Check your messages, then tap **Redeem** here.", ephemeral=True)
+            except discord.Forbidden:
+                await run(_store_code, gid, interaction.user.id, "", 0)
+                await interaction.response.send_message(
+                    "I couldn't DM you. Enable DMs from server members, then tap **Verify** again.", ephemeral=True)
+        elif cid == "vrf:redeem":
+            await interaction.response.send_modal(_CodeModal())
         else:
-            await interaction.followup.send(f"Verification could not be completed: {detail}. Please contact a server administrator.", ephemeral=True)
-            await _send_verification_log(interaction, "FAILED", f"One-click verification failed: {detail}.")
+            return
     except Exception:
         log.exception("verify component %s failed", cid)
         try:
