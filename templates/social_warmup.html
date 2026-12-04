@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Social Warm-Up{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Social Warm-Up</h1><p>Private account linking and niche preferences for YouTube and Facebook.</p></div><span class="badge {{ 'ok' if (enabled if admin_mode else true) else 'off' }}">{{ 'Enabled' if (enabled if admin_mode else true) else 'Disabled' }}</span></div>
+{% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
+{% if admin_mode %}
+<section class="panel"><div class="panel-head"><div><h2>Feature control</h2><p>Choose where the Social Warm-Up entry appears in your admin navigation.</p></div></div>
+<div class="panel-body"><form method="post" action="/social-warmup/save">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<label class="field">Feature status<select name="enabled"><option value="1" {{ 'selected' if enabled }}>Enabled</option><option value="0" {{ 'selected' if not enabled }}>Disabled</option></select></label>
+<label class="field" style="margin-top:12px">Admin navigation placement<select name="nav_group">{% for group in nav_groups %}<option value="{{ group }}" {{ 'selected' if nav_group==group }}>{{ group }}</option>{% endfor %}</select></label>
+<div class="row" style="margin-top:16px"><button class="btn primary" type="submit">Save placement & status</button><a class="btn" href="/watch/social-warmup">Preview member panel</a></div>
+</form></div></section>
+<section class="panel"><div class="panel-head"><div><h2>OAuth configuration</h2><p>Set these in Render Environment. Never paste client secrets into this dashboard.</p></div></div>
+<div class="panel-body"><p>YouTube OAuth: <span class="badge {{ 'ok' if google_ready else 'off' }}">{{ 'Configured' if google_ready else 'Missing credentials' }}</span></p><p>Facebook OAuth: <span class="badge {{ 'ok' if facebook_ready else 'off' }}">{{ 'Configured' if facebook_ready else 'Missing credentials' }}</span></p>
+<p class="small muted">Required environment variables: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, FACEBOOK_APP_ID, FACEBOOK_APP_SECRET, SOCIAL_WARMUP_REDIRECT_URI.</p>
+<label class="field">OAuth callback URL<input type="text" readonly value="{{ redirect_uri }}" style="width:100%"></label>
+<p class="small muted">Register the exact callback URL above in Google Cloud and Meta Developer settings. Only request approved account/page scopes.</p>
+</div></section>
+<section class="panel"><div class="panel-head"><h2>Member flow</h2></div><div class="panel-body">Members open Watch → Social Warm-Up → Add Link → authorize their own YouTube channel or Facebook Pages → select page/channel, niche, and format. OAuth tokens are encrypted at rest with the application's persistent SECRET_KEY-derived key.</div></section>
+{% else %}
+<div class="strip"><div><div class="v">{{ username }}</div><div class="k">Signed-in member</div></div><div><div class="v">{{ connected.youtube|length }}</div><div class="k">YouTube channels</div></div><div><div class="v">{{ connected.facebook|length }}</div><div class="k">Facebook Pages</div></div></div>
+<div class="row" style="margin-bottom:18px"><a class="btn" href="/watch">← Back to Watch</a>{% if google_ready %}<a class="btn primary" href="/social-warmup/oauth/youtube">＋ Link YouTube</a>{% endif %}{% if facebook_ready %}<a class="btn primary" href="/social-warmup/oauth/facebook">＋ Link Facebook Pages</a>{% endif %}</div>
+{% for provider,label in [('youtube','YouTube'),('facebook','Facebook')] %}
+<section class="panel"><div class="panel-head"><div><h2>{{ label }}</h2><p>Connect with official OAuth. Passwords are never requested by $yndicate.</p></div><span class="badge {{ 'ok' if connected[provider] else 'off' }}">{{ 'Linked' if connected[provider] else 'Not linked' }}</span></div>
+<div class="panel-body">
+{% if connected[provider] %}
+<form method="post" action="/watch/social-warmup/save">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="provider" value="{{ provider }}">
+<label class="field">Connected channel/page<select name="account_id" required>{% for acct in connected[provider] %}<option value="{{ acct.id }}" {{ 'selected' if prefs.get(provider,{}).get('account_id')==acct.id }}>{{ acct.name }} · {{ acct.id }}</option>{% endfor %}</select></label>
+<label class="field" style="margin-top:12px">Choose category<select name="category" required>{% for cat in categories %}<option {{ 'selected' if prefs.get(provider,{}).get('category')==cat }}>{{ cat }}</option>{% endfor %}</select></label>
+<label class="field" style="margin-top:12px">Content format<select name="format" required>{% for fmt in formats %}<option {{ 'selected' if prefs.get(provider,{}).get('format')==fmt }}>{{ fmt }}</option>{% endfor %}</select></label>
+<label class="field" style="margin-top:12px">Content planning status<select name="active"><option value="0" {{ 'selected' if not prefs.get(provider,{}).get('active') }}>Paused</option><option value="1" {{ 'selected' if prefs.get(provider,{}).get('active') }}>Enable content planning</option></select></label>
+<div class="row" style="margin-top:16px"><button class="btn primary" type="submit">Save category</button></div></form>
+<form method="post" action="/watch/social-warmup/disconnect" style="margin-top:12px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="provider" value="{{ provider }}"><button class="btn bad" type="submit">Disconnect {{ label }}</button></form>
+{% else %}<p class="muted">No {{ label }} account linked yet.</p>{% if (google_ready if provider == 'youtube' else facebook_ready) %}<a class="btn primary" href="/social-warmup/oauth/{{ provider }}">Add Link</a>{% else %}<span class="badge off">OAuth not configured by admin</span>{% endif %}{% endif %}
+</div></section>
+{% endfor %}
+<div class="panel"><div class="panel-body"><strong>Automation scope</strong><p class="small muted">This panel stores your connected account, niche, and content-planning preference. It does not fabricate views, likes, follows, comments, watch time, or other engagement. Actual publishing/scheduling must be implemented separately against each platform's approved API permissions.</p></div></div>
+{% endif %}
+{% endblock %}
