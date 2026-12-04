@@ -373,7 +373,7 @@ async def whop_campaigns_page(request):
         "whop_alert_channel": channel, "whop_campaign_report_channel_id": (await run(db.get_setting, "whop_campaign_report_channel_id", "")) or "", "whop_redeemed_report_channel_id": (await run(db.get_setting, "whop_redeemed_report_channel_id", "")) or "", "share_link_log_channel": (await run(db.get_setting, "share_link_log_channel_id", "")) or "", "whop_active_report_interval_hours": max(1, int((await run(db.get_setting, "whop_active_report_interval_seconds", "21600")) or "21600") // 3600),
         "redeem_auto_kick_enabled": (await run(db.get_setting, "redeem_auto_kick_enabled", "0")) == "1",
         "redeem_grace_hours": await run(db.get_setting, "redeem_auto_kick_grace_hours", "24"), "whop_campaign_history": history,
-        "rules_auto_channel": await run(db.get_setting, "whop_rules_auto_channel", ""), "rules_auto_interval_hours": max(1, min(24, int(await run(db.get_setting, "whop_rules_auto_interval_hours", "24") or "24"))), "rules_auto_enabled": (await run(db.get_setting, "whop_rules_auto_enabled", "0")) == "1", "rules_auto_message": await run(db.get_setting, "whop_rules_auto_message", "**SERVER RULES — NOTICE**\\n**Member Information**\\nApplies To: All Members\\n**Rules**\\n• No leaking private content\\n• No sharing restricted links or keys\\n• No exposing private member information\\n**Enforcement**\\nWarning / Timeout / Kick / Ban\\n**Security Notice**\\nLeak private information and risk having your own information exposed in return."),
+        "rules_auto_channel": await run(db.get_setting, "whop_rules_auto_channel", ""), "rules_auto_interval_hours": max(1, min(24, int(await run(db.get_setting, "whop_rules_auto_interval_hours", "24") or "24"))), "rules_auto_enabled": (await run(db.get_setting, "whop_rules_auto_enabled", "0")) == "1", "rules_auto_message": await run(db.get_setting, "whop_rules_auto_message", "**SERVER RULES — NOTICE**\n**Member Information**\nApplies To: All Members\n**Rules**\n• No leaking private content\n• No sharing restricted links or keys\n• No exposing private member information\n**Enforcement**\nWarning / Timeout / Kick / Ban\n**Security Notice**\nLeak private information and risk having your own information exposed in return."),
         "whop_monitor_status": {**_WHOP_MONITOR_STATUS, "last_attempt_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_attempt"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_attempt") else "Never"), "last_poll_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_poll"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_poll") else "Never"), "last_success_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_success"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_success") else "Never")}, "whop_monitor_poll_seconds": max(180, int(os.getenv("WHOP_ALERT_POLL_SECONDS", "300"))),
         "nav_path": "/whop-campaigns",
     })
@@ -497,8 +497,7 @@ async def whop_access_save(request):
     flash(request, "Whop redeem access settings saved. Members will receive this role after successful redemption.")
     return redirect(f"/codes?guild_id={gid}")
 
-async def redeem_logcat_page(request):
-    """Admin-only web view of successful access-code redemptions."""
+async def redeem_logcat_page(request):    """Admin-only web view of successful access-code redemptions."""
     if not authed(request):
         return redirect("/login")
     data = await run(db.overview)
@@ -819,7 +818,7 @@ async def verify_generate_code(request):
         member = guild.get_member(uid) or await guild.fetch_member(uid)
         code = await run(verifymod.create_admin_code, gid, uid)
         embed = discord.Embed(title="Your verification code",
-            description=f"**{code}**\\n\\nThis code is assigned to your Discord account. Return to the server verification panel and tap **Redeem**. It expires in 10 minutes and can only be used by your account.",
+            description=f"**{code}**\n\nThis code is assigned to your Discord account. Return to the server verification panel and tap **Redeem**. It expires in 10 minutes and can only be used by your account.",
             color=0x2747C7)
         embed.set_author(name="David_5522 Verifier")
         await member.send(embed=embed)
@@ -997,8 +996,7 @@ async def members_set(request):
     return redirect("/")
 
 async def maintenance_toggle(request):
-    form, resp = await guarded_post(request)
-    if resp:
+    form, resp = await guarded_post(request)    if resp:
         return resp
     enabled = str(form.get("enabled", "")) == "1"
     await run(db.set_setting, "site_maintenance", "1" if enabled else "0")
@@ -1497,8 +1495,7 @@ async def status_save(request):
 
 async def status_channel_save(request):    form, resp = await guarded_post(request)
     if resp:
-        return resp
-    allowed = await run(db.allowed_guild_ids)
+        return resp    allowed = await run(db.allowed_guild_ids)
     cid = str(form.get("channel", "")).strip()
     b = discord_bot.bot
     if not cid:
@@ -1997,8 +1994,7 @@ async def public_ip_verify_submit(request):
         return form_response("Your session expired. Reload and try again.", status_code=400)    ip = request.client.host if request.client else ""
     if not ip:
         return form_response("Unable to determine the connection IP.", status_code=400)
-    if _too_many("public-ip:" + ip, limit=3, window=3600):
-        return form_response("Too many submissions. Please try again later.", status_code=429)
+    if _too_many("public-ip:" + ip, limit=3, window=3600):        return form_response("Too many submissions. Please try again later.", status_code=429)
     import ipaddress
     try:
         addr = ipaddress.ip_address(ip)
@@ -2435,7 +2431,7 @@ class AdminPath:
                     # swaps are byte pairs; keep the response as bytes throughout.
                     for old, new in swaps:
                         body = body.replace(old, new)
-                    body = body.replace(b"\\\\n", b"\\n").replace(b"\\\\r\\\\n", b"\\n").replace(b"\\\\r", b"\\n").replace(b"&#x20;", b" ")
+                    body = body.replace(b"\\\n", b"\n").replace(b"\\\\r\\\n", b"\n").replace(b"\\\\r", b"\n").replace(b"&#x20;", b" ")
                 start = state["start"]
                 headers = [(k, v) for k, v in start["headers"] if k.lower() != b"content-length"]
                 headers.append((b"content-length", str(len(body)).encode()))
@@ -2497,8 +2493,7 @@ async def verify_page(request):
 
 async def verify_submit(request):
     body = await request.body()
-    if len(body) > 8000:
-        return JSONResponse({"ok": False, "msg": "Request too large."}, status_code=413)
+    if len(body) > 8000:        return JSONResponse({"ok": False, "msg": "Request too large."}, status_code=413)
     try:
         fp = json.loads(body or b"{}")
         if not isinstance(fp, dict):
@@ -2998,7 +2993,6 @@ async def overview_live(request):
 
 SITE_KEYS = ["site_title", "site_desc", "link_discord", "link_tiktok", "link_youtube", "link_facebook"]
 
-
 async def _site_ctx() -> dict:
     g = {k: await run(db.get_setting, k, "") for k in SITE_KEYS}
     stats = await run(db.public_stats)
@@ -3497,8 +3491,7 @@ async def _watch_ctx() -> dict:
 
 async def watch_ping(request):
     """Heartbeat from the tutorials page: marks the member as watching a video."""
-    if not member_authed(request):
-        return JSONResponse({"ok": False}, status_code=401)
+    if not member_authed(request):        return JSONResponse({"ok": False}, status_code=401)
     form, resp = await public_post(request)
     if resp:
         return JSONResponse({"ok": False}, status_code=400)
@@ -3999,7 +3992,6 @@ async def watch_voiceover_voices_1dev(request):
     _set_dev_cookie(resp, new)
     return resp
 
-
 async def watch_voiceover_logs_1dev(request):
     ok, new = await _watch_device_ok(request)
     if not ok:
@@ -4497,8 +4489,7 @@ async def security_reset(request):
     if uids and gid and discord_bot.bot.is_ready():
         asyncio.create_task(_reset_aftermath(gid, uids, reason))
         note = f" Removing ID tags and notifying {n} member(s) by DM."
-    flash(request, f"Reset done. Cleared {n} member ID(s). Everyone must redeem a new code, "
-                   f"and the next ID starts at ID0001.{note}")
+    flash(request, f"Reset done. Cleared {n} member ID(s). Everyone must redeem a new code, "                   f"and the next ID starts at ID0001.{note}")
     return redirect("/security")
 
 
@@ -4997,8 +4988,7 @@ async def device_reset_now(request):
     if remaining:
         total_minutes = (remaining + 59) // 60
         hours, minutes = divmod(total_minutes, 60)
-        flash(request, f"Reset blocked. {hours}h {minutes}m remaining in the 17-hour cooldown.")
-        return redirect(back)
+        flash(request, f"Reset blocked. {hours}h {minutes}m remaining in the 17-hour cooldown.")        return redirect(back)
     reason = req.reason if req and req.reason else "Admin-initiated reset without a member request"
     await run(db.device_reset, username)
     await run(db.mark_device_requests_done, uid)
@@ -5497,8 +5487,7 @@ async def _imagine_monid(request, key: str, prompt: str, ratio: str, model: str,
             await run(autoedit.pub_drop, name)
 
 
-async def watch_imagine(request):
-    """POST JSON {prompt, ratio[, key, image]}: make one image for a logged-in member. Returns the image itself."""
+async def watch_imagine(request):    """POST JSON {prompt, ratio[, key, image]}: make one image for a logged-in member. Returns the image itself."""
     if not member_authed(request):
         return JSONResponse({"ok": False}, status_code=401)
     username = request.session.get("member")
@@ -5706,8 +5695,8 @@ async def _whop_rules_auto_poster():
                     if channel is not None and hasattr(channel, "send"):
                         body = str(await run(db.get_setting, "whop_rules_auto_message", "") or "").strip()
                         # Admin textarea may store escaped newline sequences; convert them
-                        # before sending so Discord displays separate lines, not literal \\n.
-                        body = body.replace("\\\\r\\\\n", "\\n").replace("\\\\n", "\\n").replace("\\\\r", "\\n")
+                        # before sending so Discord displays separate lines, not literal \n.
+                        body = body.replace("\\\\r\\\n", "\n").replace("\\\n", "\n").replace("\\\\r", "\n")
                         if body:
                             embed = discord.Embed(description=body[:4096], color=discord.Color.from_rgb(88, 101, 242))
                             embed.set_footer(text="$yndicate Security Logs • Rules Notice")
@@ -5979,18 +5968,18 @@ async def _whop_campaign_monitor():
                     reward_display = rate_text
                     budget_display = f"${remaining:,.0f}" if isinstance(remaining,(int,float)) else "Not provided"
                     audience_items = _whop_audience_requirements(campaign)
-                    audience_text = "\\n".join(f"• **{label}:** {value}" for label, value in audience_items[:10]) or "Not disclosed in the available campaign feed."
+                    audience_text = "\n".join(f"• **{label}:** {value}" for label, value in audience_items[:10]) or "Not disclosed in the available campaign feed."
                     body = (
-                        "━━━━━━━━━━━━━━━━━━━━━━\\n\\n"
-                        f"🎯 **Campaign:** {str(campaign.get('title','Untitled'))[:240]}\\n"
-                        f"🏢 **Brand:** {str(org.get('name') or 'Unknown')[:200]}\\n"
-                        f"💰 **Reward:** {reward_display[:200]}\\n"
-                        f"📊 **Budget Remaining:** {budget_display}\\n"
-                        f"🌐 **Platforms:** {platforms[:500]}\\n"
-                        f"👥 **Audience Requirements:**\\n{audience_text[:1100]}\\n"
-                        f"🕒 **Detected:** {detected}\\n\\n"
-                        ":white_check_mark: **locate byd:** David_5522\\n\\n"
-                        f"🔗 [**VIEW CAMPAIGN**]({link})\\n\\n"
+                        "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+                        f"🎯 **Campaign:** {str(campaign.get('title','Untitled'))[:240]}\n"
+                        f"🏢 **Brand:** {str(org.get('name') or 'Unknown')[:200]}\n"
+                        f"💰 **Reward:** {reward_display[:200]}\n"
+                        f"📊 **Budget Remaining:** {budget_display}\n"
+                        f"🌐 **Platforms:** {platforms[:500]}\n"
+                        f"👥 **Audience Requirements:**\n{audience_text[:1100]}\n"
+                        f"🕒 **Detected:** {detected}\n\n"
+                        ":white_check_mark: **locate byd:** David_5522\n\n"
+                        f"🔗 [**VIEW CAMPAIGN**]({link})\n\n"
                         "━━━━━━━━━━━━━━━━━━━━━━"
                     )
                     embed = discord.Embed(
@@ -6269,23 +6258,3 @@ app = Starlette(
         Route("/v/r/{token}", reg_verify_page),
         Route("/v/r/{token}", reg_verify_submit, methods=["POST"]),
         Route("/v/{token}", verify_page),
-        Route("/v/{token}", verify_submit, methods=["POST"]),
-        Route("/security/phone", security_phone, methods=["POST"]),
-    ],
-    middleware=[
-        Middleware(SecurityHeaders),
-        Middleware(AdminPath),
-        Middleware(
-            SessionMiddleware, secret_key=SECRET_KEY, same_site="lax",
-            https_only=bool(os.getenv("RENDER")), max_age=60 * 60 * 12,
-        ),
-        Middleware(DiscordBanWebsiteGate),
-        Middleware(MaintenanceGate)
-    ],
-    lifespan=lifespan,
-)
-
-if __name__ == "__main__":
-    import uvicorn
-
-    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
