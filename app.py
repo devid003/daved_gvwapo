@@ -415,10 +415,10 @@ async def whop_campaigns_page(request):
         if not isinstance(history, list): history = []
     except Exception:
         history = []
-    channel = (await run(db.get_setting, "whop_alert_channel_id", "")) or os.getenv("WHOP_ALERT_CHANNEL_ID", "")
+    channel = (await run(db.get_setting, "whop_alert_channel_id", "")) or os.getenv("WHOP_ALERT_CHANNEL_ID", "1503533198729154604")
     return templates.TemplateResponse(request=request, name="whop.html", context={
         "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
-        "whop_alert_channel": channel, "whop_campaign_report_channel_id": (await run(db.get_setting, "whop_campaign_report_channel_id", "")) or "", "whop_redeemed_report_channel_id": (await run(db.get_setting, "whop_redeemed_report_channel_id", "")) or "", "share_link_log_channel": (await run(db.get_setting, "share_link_log_channel_id", "")) or "", "whop_active_report_interval_hours": max(1, int((await run(db.get_setting, "whop_active_report_interval_seconds", "21600")) or "21600") // 3600),
+        "whop_alert_channel": channel, "whop_campaign_report_channel_id": (await run(db.get_setting, "whop_campaign_report_channel_id", "")) or os.getenv("WHOP_CAMPAIGN_REPORT_CHANNEL_ID", "1503533198729154604"), "whop_redeemed_report_channel_id": (await run(db.get_setting, "whop_redeemed_report_channel_id", "")) or "", "share_link_log_channel": (await run(db.get_setting, "share_link_log_channel_id", "")) or os.getenv("SHARE_LINK_LOG_CHANNEL_ID", "1578263649154502736"), "whop_active_report_interval_hours": max(1, int((await run(db.get_setting, "whop_active_report_interval_seconds", "21600")) or "21600") // 3600),
         "redeem_auto_kick_enabled": (await run(db.get_setting, "redeem_auto_kick_enabled", "0")) == "1",
         "redeem_grace_hours": await run(db.get_setting, "redeem_auto_kick_grace_hours", "24"), "whop_campaign_history": history,
         "rules_auto_channel": await run(db.get_setting, "whop_rules_auto_channel", ""), "rules_auto_interval_hours": max(1, min(24, int(await run(db.get_setting, "whop_rules_auto_interval_hours", "24") or "24"))), "rules_auto_enabled": (await run(db.get_setting, "whop_rules_auto_enabled", "0")) == "1", "rules_auto_message": await run(db.get_setting, "whop_rules_auto_message", "**SERVER RULES — NOTICE**\n**Member Information**\nApplies To: All Members\n**Rules**\n• No leaking private content\n• No sharing restricted links or keys\n• No exposing private member information\n**Enforcement**\nWarning / Timeout / Kick / Ban\n**Security Notice**\nLeak private information and risk having your own information exposed in return."),
@@ -5883,7 +5883,7 @@ async def _whop_campaign_monitor():
         try:
             channel_raw = (await run(db.get_setting, "whop_alert_channel_id", "")).strip()
             if not channel_raw:
-                channel_raw = os.getenv("WHOP_ALERT_CHANNEL_ID", "").strip()
+                channel_raw = os.getenv("WHOP_ALERT_CHANNEL_ID", "1503533198729154604").strip()
             channel_id = int(channel_raw) if channel_raw.isdigit() else 0
             _WHOP_MONITOR_STATUS.update(channel_id=str(channel_id or ""), channel_ready=False, last_poll=time.time())
             if not channel_id:
@@ -6014,7 +6014,7 @@ async def _whop_campaign_monitor():
                         lines.append(f"• **{title}** — {org_name}\n[View campaign]({item_link})")
                     snapshot = discord.Embed(title="📣 WHOP ACTIVE CAMPAIGNS", description="\n".join(lines)[:4000], color=0x5865F2, timestamp=now_report)
                     snapshot.set_footer(text=f"Syndicate Campaign Monitor • Showing {len(latest)} of {len(active)} active listings • Refresh every {report_interval // 3600}h")
-                    campaign_dest_id = str((await run(db.get_setting, "whop_campaign_report_channel_id", "")) or "").strip()
+                    campaign_dest_id = str((await run(db.get_setting, "whop_campaign_report_channel_id", "")) or os.getenv("WHOP_CAMPAIGN_REPORT_CHANNEL_ID", "1503533198729154604")).strip()
                     campaign_report_channel = discord_bot.bot.get_channel(int(campaign_dest_id)) if campaign_dest_id.isdigit() else None
                     if campaign_report_channel is None and campaign_dest_id.isdigit():
                         try:
