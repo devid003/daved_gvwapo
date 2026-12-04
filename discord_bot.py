@@ -321,8 +321,7 @@ async def redeem_id_enforcement():
                 continue
             # Redeemed IDs are guild-specific: redemption in another server must
             # not exempt a member from this server's configured enforcement.
-            redeem_rows = await run(db.list_redeem_logs, guild.id, 1000)
-            redeemed = {int(r.user_id) for r in redeem_rows if int(getattr(r, "member_number", 0) or 0) > 0}
+            redeemed = await run(db.redeemed_user_ids, guild.id)
             for member in list(guild.members):
                 if member.bot or member.id in OWNER_IDS:
                     continue
@@ -359,6 +358,85 @@ async def redeem_id_enforcement():
 @redeem_id_enforcement.before_loop
 async def _wait_redeem_enforcement():
     await bot.wait_until_ready()
+
+
+# ---------- manual "kick everyone without a redeemed ID" (dashboard button) ----------
+_ID_TAG_RE = re.compile(r"\bID\s*0*\d+\b", re.IGNORECASE)
+MANUAL_KICK_JOBS: dict[int, dict] = {}
+
+
+def _is_protected_member(member, guild) -> bool:
+    """Bots, owners and staff are never kicked by the manual button."""
+    if member.bot or member.id in OWNER_IDS or member.id == guild.owner_id:
+        return True
+    perms = member.guild_permissions
+    return bool(perms.administrator or perms.manage_guild or perms.kick_members or perms.ban_members)
+
+
+async def unredeemed_members(guild) -> list:
+    """Members with no numbered redemption and no ID tag (e.g. "Alex ID0027") in their nickname."""
+    redeemed = await run(db.redeemed_user_ids, guild.id)
+    targets = []
+    for member in list(guild.members):
+        if _is_protected_member(member, guild):
+            continue
+        if member.id in redeemed or _ID_TAG_RE.search(member.display_name or ""):
+            continue
+        targets.append(member)
+    return targets
+
+
+async def _run_manual_kick(guild_id: int, reason: str, delay_s: int) -> None:
+    job = MANUAL_KICK_JOBS[guild_id]
+    try:
+        await asyncio.sleep(delay_s)
+        guild = bot.get_guild(guild_id)
+        if guild is None:
+            job.update(state="failed", note="The bot is not in this server.", finished_at=time.time())
+            return
+        # Re-check after the countdown, so anyone who redeemed in the meantime is spared.
+        targets = await unredeemed_members(guild)
+        job.update(state="running", total=len(targets))
+        for member in targets:
+            try:
+                await member.send(f"You were removed from **{guild.name}**.\nReason: {reason}")
+            except (discord.Forbidden, discord.HTTPException):
+                pass
+            try:
+                await guild.kick(member, reason=f"No redeemed ID: {reason}"[:512])
+                job["kicked"] += 1
+            except (discord.Forbidden, discord.HTTPException):
+                job["failed"] += 1
+            await asyncio.sleep(0.6)  # stay well under Discord's rate limits
+        job.update(state="done", finished_at=time.time())
+        log.info("Manual no-ID kick in %s: %s kicked, %s failed", guild_id, job["kicked"], job["failed"])
+    except asyncio.CancelledError:
+        job.update(state="cancelled", finished_at=time.time())
+        raise
+    except Exception:
+        log.exception("Manual no-ID kick failed for guild %s", guild_id)
+        job.update(state="failed", note="Unexpected error. Check the server logs.", finished_at=time.time())
+
+
+def schedule_manual_kick(guild_id: int, reason: str, delay_s: int) -> tuple[bool, str]:
+    current = MANUAL_KICK_JOBS.get(guild_id)
+    if current and current.get("state") in ("scheduled", "running"):
+        return False, "A kick is already counting down or running for this server."
+    MANUAL_KICK_JOBS[guild_id] = {
+        "state": "scheduled", "reason": reason, "delay": delay_s, "run_at": time.time() + delay_s,
+        "kicked": 0, "failed": 0, "total": 0, "note": "",
+    }
+    MANUAL_KICK_JOBS[guild_id]["task"] = asyncio.create_task(_run_manual_kick(guild_id, reason, delay_s))
+    return True, f"Kick scheduled. Members without a redeemed ID will be removed in {delay_s} seconds."
+
+
+def cancel_manual_kick(guild_id: int) -> bool:
+    job = MANUAL_KICK_JOBS.get(guild_id)
+    if not job or job.get("state") not in ("scheduled", "running"):
+        return False
+    job["task"].cancel()
+    job.update(state="cancelled", finished_at=time.time())
+    return True
 
 
 @tasks.loop(seconds=30)

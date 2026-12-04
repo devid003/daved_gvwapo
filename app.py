@@ -99,7 +99,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
                      "/device-resets", "/device-resets/save", "/device-resets/panel", "/device-resets/panel/remove",
                      "/device-resets/link-account",
                      "/device-resets/reset", "/device-resets/send-code", "/device-resets/delete",
-                     "/image/toggle", "/maintenance/toggle", "/whop-alerts/save", "/uploads", "/antinuke",
+                     "/image/toggle", "/maintenance/toggle", "/whop-alerts/save", "/redeem-kick/run", "/redeem-kick/cancel", "/uploads", "/antinuke",
                      "/antinuke/save", "/links", "/links/save", "/links/invites",
                      "/unsent", "/unsent/save", "/unsent/channel", "/status",
                      "/status/save", "/status/channel", "/status.json", "/ip-locator",
@@ -419,7 +419,30 @@ async def whop_campaigns_page(request):
     except Exception:
         history = []
     channel = (await run(db.get_setting, "whop_alert_channel_id", "")) or os.getenv("WHOP_ALERT_CHANNEL_ID", "1503533198729154604")
+    # Who the "kick everyone without a redeemed ID" button would remove, per approved server.
+    kick_servers = []
+    try:
+        if _bot_online():
+            now = time.time()
+            for g in discord_bot.bot.guilds:
+                if g.id not in discord_bot.ALLOWED_GUILDS_CACHE:
+                    continue
+                targets = await discord_bot.unredeemed_members(g)
+                job = discord_bot.MANUAL_KICK_JOBS.get(g.id)
+                job_view = None
+                if job:
+                    job_view = {k: job.get(k) for k in ("state", "reason", "delay", "kicked", "failed", "total", "note")}
+                    job_view["remaining"] = max(0, int(job.get("run_at", now) - now))
+                kick_servers.append({
+                    "id": str(g.id), "name": g.name, "count": len(targets),
+                    "preview": [m.display_name for m in targets[:15]],
+                    "can_kick": bool(g.me and g.me.guild_permissions.kick_members),
+                    "job": job_view,
+                })
+    except Exception:
+        log.exception("Could not build the no-ID kick list")
     return templates.TemplateResponse(request=request, name="whop.html", context={
+        "kick_servers": kick_servers,
         "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
         "whop_alert_channel": channel, "whop_campaign_report_channel_id": (await run(db.get_setting, "whop_campaign_report_channel_id", "")) or os.getenv("WHOP_CAMPAIGN_REPORT_CHANNEL_ID", "1503533198729154604"), "whop_redeemed_report_channel_id": (await run(db.get_setting, "whop_redeemed_report_channel_id", "")) or "", "share_link_log_channel": (await run(db.get_setting, "share_link_log_channel_id", "")) or os.getenv("SHARE_LINK_LOG_CHANNEL_ID", "1578263649154502736"), "whop_active_report_interval_hours": max(1, int((await run(db.get_setting, "whop_active_report_interval_seconds", "21600")) or "21600") // 3600),
         "redeem_auto_kick_enabled": (await run(db.get_setting, "redeem_auto_kick_enabled", "0")) == "1",
@@ -428,6 +451,40 @@ async def whop_campaigns_page(request):
         "whop_monitor_status": {**_WHOP_MONITOR_STATUS, "last_attempt_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_attempt"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_attempt") else "Never"), "last_poll_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_poll"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_poll") else "Never"), "last_success_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_success"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_success") else "Never")}, "whop_monitor_poll_seconds": max(180, int(os.getenv("WHOP_ALERT_POLL_SECONDS", "300"))),
         "nav_path": "/whop-campaigns",
     })
+
+
+async def redeem_kick_run(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    reason = " ".join(str(form.get("reason", "")).split())[:400]
+    try:
+        delay = int(str(form.get("delay", "")).strip())
+    except ValueError:
+        delay = 0
+    if not gid or gid not in discord_bot.ALLOWED_GUILDS_CACHE or discord_bot.bot.get_guild(gid) is None:
+        flash(request, "That server isn't available to the bot right now.")
+    elif not reason:
+        flash(request, "Enter a reason. Each member gets it by DM before they're kicked.")
+    elif not 30 <= delay <= 120:
+        flash(request, "Pick a countdown between 30 seconds and 2 minutes.")
+    else:
+        _ok, message = discord_bot.schedule_manual_kick(gid, reason, delay)
+        flash(request, message)
+    return redirect("/whop-campaigns#redeem-kick")
+
+
+async def redeem_kick_cancel(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
+    if discord_bot.cancel_manual_kick(gid):
+        flash(request, "Kick cancelled. Anyone already removed stays removed.")
+    else:
+        flash(request, "There was no kick to cancel.")
+    return redirect("/whop-campaigns#redeem-kick")
 
 
 async def tickets_page(request):
@@ -6237,6 +6294,8 @@ app = Starlette(
         Route("/image/toggle", image_toggle, methods=["POST"]),
         Route("/maintenance/toggle", maintenance_toggle, methods=["POST"]),
         Route("/whop-alerts/save", whop_alerts_save, methods=["POST"]),
+        Route("/redeem-kick/run", redeem_kick_run, methods=["POST"]),
+        Route("/redeem-kick/cancel", redeem_kick_cancel, methods=["POST"]),
         Route("/partnership", partnership_dashboard),
         Route("/partnership/publish", partnership_publish, methods=["POST"]),
         Route("/whop-rules-auto/save", whop_rules_auto_save, methods=["POST"]),

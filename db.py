@@ -990,6 +990,15 @@ def list_redeem_logs(guild_id: int | None = None, limit: int = 300) -> list:
         return list(s.scalars(q.order_by(RedeemLog.created_at.desc()).limit(max(1, min(int(limit), 1000)))))
 
 
+def redeemed_user_ids(guild_id: int) -> set[int]:
+    """Every user with a numbered redemption in this server. No row cap, so kicks never miss a real member."""
+    with Session() as s:
+        q = (select(RedeemLog.user_id)
+             .where(RedeemLog.guild_id == guild_id, RedeemLog.member_number > 0)
+             .distinct())
+        return {int(u) for u in s.scalars(q)}
+
+
 # ---------- prompt usage ----------
 def log_prompt_use(guild_id: int, user_id: int, niche: str) -> None:
     with Session.begin() as s:
