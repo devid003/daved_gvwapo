@@ -5780,6 +5780,39 @@ async def _whop_rules_auto_poster():
             log.exception("Whop rules auto-announcement loop failed")
         await asyncio.sleep(30)
 
+async def partnership_dashboard(request):
+    if not authed(request):
+        return redirect("/login")
+    saved = (await run(db.get_setting, "partnership_channel_id", "") or "")
+    csrf = csrf_token(request)
+    return HTMLResponse(f"""<!doctype html><html><head><meta charset="utf-8"><title>Partnership Panel</title><style>body{{font:16px system-ui;background:#10131a;color:#f3f4f6;max-width:720px;margin:50px auto;padding:24px}}input,button{{padding:12px;border-radius:8px;margin:8px 0;width:100%;box-sizing:border-box}}input{{background:#202633;color:white;border:1px solid #4b5563}}button{{background:#5865f2;color:white;border:0;font-weight:700;cursor:pointer}}a{{color:#9caeff}}</style></head><body><h1>Partnership Panel</h1><p>Set the Discord channel and publish the application panel directly from this dashboard.</p><form method="post" action="/partnership/publish"><input type="hidden" name="csrf" value="{html_escape(csrf)}"><label>Partnership Channel ID</label><input name="channel_id" required pattern="[0-9]{{15,20}}" value="{html_escape(saved)}" placeholder="Discord channel ID"><button type="submit">Save Channel &amp; Publish Panel</button></form><p><a href="/">Back to Dashboard</a></p></body></html>""")
+
+async def partnership_publish(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    channel_id = str(form.get("channel_id", "")).strip()
+    if not (channel_id.isdigit() and 15 <= len(channel_id) <= 20):
+        flash(request, "Enter a valid Partnership channel ID.")
+        return redirect("/partnership")
+    await run(db.set_setting, "partnership_channel_id", channel_id)
+    if not discord_bot.bot.is_ready():
+        flash(request, "Channel saved, but Discord bot is not online yet. Publish again when it is online.")
+        return redirect("/partnership")
+    try:
+        channel = discord_bot.bot.get_channel(int(channel_id))
+        if channel is None:
+            channel = await discord_bot.bot.fetch_channel(int(channel_id))
+        if not hasattr(channel, "send"):
+            raise RuntimeError("Selected Discord destination is not a sendable text channel.")
+        embed, view = partnership.panel()
+        await channel.send(embed=embed, view=view)
+        flash(request, f"Partnership panel published successfully to channel {channel_id}.")
+    except Exception as exc:
+        log.exception("Website partnership publish failed for channel=%s", channel_id)
+        flash(request, f"Could not publish: {type(exc).__name__}: {str(exc)[:180]}")
+    return redirect("/partnership")
+
 async def whop_alerts_save(request):
     form, resp = await guarded_post(request)
     if resp:
@@ -6201,6 +6234,8 @@ app = Starlette(
         Route("/image/toggle", image_toggle, methods=["POST"]),
         Route("/maintenance/toggle", maintenance_toggle, methods=["POST"]),
         Route("/whop-alerts/save", whop_alerts_save, methods=["POST"]),
+        Route("/partnership", partnership_dashboard),
+        Route("/partnership/publish", partnership_publish, methods=["POST"]),
         Route("/whop-rules-auto/save", whop_rules_auto_save, methods=["POST"]),
         Route("/uploads", uploads),
         Route("/antinuke", antinuke_page),
