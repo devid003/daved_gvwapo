@@ -6044,7 +6044,6 @@ async def _whop_campaign_monitor():
                     audience_items = _whop_audience_requirements(campaign)
                     audience_text = "\n".join(f"• **{label}:** {value}" for label, value in audience_items[:10]) or "Not disclosed in the available campaign feed."
                     body = (
-                        "**🚨 NEW WHOP CAMPAIGN DETECTED**\n\n"
                         f"**🎯 Campaign:** {str(campaign.get('title','Untitled'))[:240]}\n\n"
                         f"**🏢 Brand:** {str(org.get('name') or 'Unknown')[:200]}\n\n"
                         f"**💰 Reward:** {reward_display[:200]}\n\n"
