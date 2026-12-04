@@ -6095,11 +6095,16 @@ def _env_server_ids() -> set[int]:
 
 @asynccontextmanager
 async def lifespan(app):
+    log.info("Startup: initializing database schema...")
     await run(db.init)
+    log.info("Startup: database schema initialized.")
     await run(db.seed_niches, promptlib.PROMPT_NICHES)
+    log.info("Startup: niche defaults seeded.")
     for gid in _env_server_ids():          # servers listed in .env are always approved
         await run(db.add_server, gid, "")
+    log.info("Startup: approved server configuration loaded.")
     await run(upload_reports.load_settings_sync)
+    log.info("Startup: upload settings loaded.")
     saved = await run(db.get_setting, "image_enabled", "")
     if saved:
         discord_bot.IMAGE_STATE["enabled"] = saved == "1"
