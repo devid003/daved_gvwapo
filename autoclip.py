@@ -97,65 +97,29 @@ def _audio_activity(source: Path, duration: float) -> list:
 
 
 def _highlight_starts(source: Path, duration: float, clip_seconds: int, max_clips: int = 3) -> list:
-    """Rank windows using speech-like audio activity plus visual scene changes, and return the
-    best up-to-max_clips non-overlapping start times.
+    """Fast deterministic selection; avoid two expensive full-file FFmpeg analysis passes.
 
-    Lightweight, local heuristic: it is not an AI semantic/viral-moment classifier.
+    The former scene-change and silence scans could each consume minutes while the UI
+    stayed at 3% (scanning). Pick well-spaced candidate windows instead; encoding is
+    now the main measurable stage and progress updates continue during export.
     """
-    scan = subprocess.run(
-        [FFMPEG, "-hide_banner", "-i", str(source), "-an",
-         "-vf", "select='gt(scene,0.22)',showinfo", "-vsync", "vfr",
-         "-f", "null", "-"],
-        capture_output=True, text=True, timeout=150
-    )
-    cuts = [float(x) for x in re.findall(r"pts_time:([0-9]+(?:\.[0-9]+)?)", scan.stderr or "")]
-    active = _audio_activity(source, duration)
     length = min(float(clip_seconds), duration)
     if duration <= length:
         return [0.0]
-
-    def overlap(start, end, intervals):
-        return sum(max(0.0, min(end, b) - max(start, a)) for a, b in intervals)
-
-    step = max(1.5, min(3.0, length / 8.0))
-    candidates = []
-    start = 0.0
-    while start + length <= duration + 0.01:
-        end = start + length
-        speech = overlap(start, end, active)
-        speech_ratio = min(1.0, speech / max(length, 0.1))
-        cut_count = sum(1 for t in cuts if start <= t <= end)
-        center_cuts = sum(1.0 for t in cuts if start + length * 0.25 <= t <= start + length * 0.75)
-        # Favor sustained speech and some visual activity; heavily penalize mostly silent windows.
-        score = speech_ratio * 7.0 + min(cut_count, 12) * 0.12 + min(center_cuts, 6) * 0.10
-        candidates.append((score, speech_ratio, start))
-        start += step
-
-    ranked = sorted(candidates, key=lambda item: (item[0], item[1], -item[2]), reverse=True)
-
-    def pick(min_speech: float) -> list:
-        out = []
-        for score, speech_ratio, start in ranked:
-            if speech_ratio < min_speech:
-                continue
-            # No overlap: keep each chosen clip at least a full clip-length from the others.
-            if all(abs(start - picked) >= length for picked in out):
-                out.append(start)
-            if len(out) >= max_clips:
-                break
-        return out
-
-    # Prefer windows with real speech; only fall back to quieter windows if there aren't enough.
-    chosen = pick(0.12)
-    if len(chosen) < max_clips:
-        for start in pick(0.0):
-            if all(abs(start - picked) >= length for picked in chosen):
-                chosen.append(start)
-            if len(chosen) >= max_clips:
-                break
-    if not chosen:
-        chosen = [max(0.0, (duration - length) / 2)]
-    return sorted(chosen)
+    count = max(1, min(max_clips, int(duration // max(length, 1.0))))
+    if count == 1:
+        return [max(0.0, (duration - length) / 2)]
+    # Spread selections across the full source and keep each clip non-overlapping.
+    usable = max(0.0, duration - length)
+    starts = [round(usable * i / (count - 1), 3) for i in range(count)]
+    selected = []
+    for start in starts:
+        start = max(0.0, min(start, duration - length))
+        if all(abs(start - prior) >= length for prior in selected):
+            selected.append(start)
+    if not selected:
+        selected = [max(0.0, (duration - length) / 2)]
+    return selected
 
 
 def _process(source: Path, folder: Path, orientation: str, clip_seconds: int, clip_count: int = 3, progress=None) -> list:
