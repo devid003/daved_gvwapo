@@ -4531,7 +4531,8 @@ async def security_reset(request):
     """Reset all member records (ID numbers, names, prompt access) for one server back to the start."""
     form, resp = await guarded_post(request)
     if resp:
-        return resp    gid = parse_id(form.get("guild_id")) or 0
+        return resp
+    gid = parse_id(form.get("guild_id")) or 0
     reason = str(form.get("reason", "")).strip()[:300]
     uids = await run(db.reset_registrations, gid or None)
     n = len(uids)
