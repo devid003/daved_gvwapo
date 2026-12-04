@@ -150,6 +150,11 @@ class ImageBot(discord.Client):
         except Exception:
             log.exception("Could not clean up legacy Discord prompt panels")
         try:
+            import partnership
+            partnership.register_persistent_view()
+        except Exception:
+            log.exception("Could not register persistent partnership panel view")
+        try:
             import invite_tracker
             await invite_tracker.on_ready()
         except Exception:
