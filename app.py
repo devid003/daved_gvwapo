@@ -497,7 +497,6 @@ async def whop_access_save(request):
     flash(request, "Whop redeem access settings saved. Members will receive this role after successful redemption.")
     return redirect(f"/codes?guild_id={gid}")
 
-
 async def redeem_logcat_page(request):
     """Admin-only web view of successful access-code redemptions."""
     if not authed(request):
@@ -996,7 +995,6 @@ async def members_set(request):
         await run(db.set_member, uid, status, str(form.get("username", "")).strip()[:200] or None)
         flash(request, f"User {uid}: {status}.")
     return redirect("/")
-
 
 async def maintenance_toggle(request):
     form, resp = await guarded_post(request)
@@ -1497,8 +1495,7 @@ async def status_save(request):
     return redirect("/status")
 
 
-async def status_channel_save(request):
-    form, resp = await guarded_post(request)
+async def status_channel_save(request):    form, resp = await guarded_post(request)
     if resp:
         return resp
     allowed = await run(db.allowed_guild_ids)
@@ -1997,8 +1994,7 @@ async def public_ip_verify_submit(request):
                      "is_admin": False, "records": []}, status_code=status_code)
 
     if not valid_csrf(request, form):
-        return form_response("Your session expired. Reload and try again.", status_code=400)
-    ip = request.client.host if request.client else ""
+        return form_response("Your session expired. Reload and try again.", status_code=400)    ip = request.client.host if request.client else ""
     if not ip:
         return form_response("Unable to determine the connection IP.", status_code=400)
     if _too_many("public-ip:" + ip, limit=3, window=3600):
@@ -2499,7 +2495,6 @@ async def verify_page(request):
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
-
 async def verify_submit(request):
     body = await request.body()
     if len(body) > 8000:
@@ -2997,8 +2992,7 @@ async def overview_live(request):
         "ping": round(b.latency * 1000) if ready and b.latency == b.latency else None,
         "servers": len(data["servers"]),
         "regs_total": data.get("regs_total", 0),
-        "regs_pending": data.get("regs_pending", 0),
-        "prompts_total": await run(db.prompt_use_total),
+        "regs_pending": data.get("regs_pending", 0),        "prompts_total": await run(db.prompt_use_total),
     }, headers={"Cache-Control": "no-store"})
 
 
@@ -3497,8 +3491,7 @@ async def _watch_ctx() -> dict:
         "lessons": lessons,
         "watching": [{"user": r.username, "discord": r.discord_name, "title": r.title,
                       "for": _dur(r.seconds), "seen": _ago(r.last_seen)} for r in now_rows],
-        "recent_views": [{"user": r.username, "discord": r.discord_name, "title": r.title,
-                          "dur": _dur(r.seconds), "when": _ago(r.last_seen)} for r in recent],
+        "recent_views": [{"user": r.username, "discord": r.discord_name, "title": r.title,                          "dur": _dur(r.seconds), "when": _ago(r.last_seen)} for r in recent],
     }
 
 
@@ -3998,7 +3991,6 @@ async def watch_voiceover_generate_1dev(request):
     _set_dev_cookie(resp, new)
     return resp
 
-
 async def watch_voiceover_voices_1dev(request):
     ok, new = await _watch_device_ok(request)
     if not ok:
@@ -4497,8 +4489,7 @@ async def security_reset(request):
     """Reset all member records (ID numbers, names, prompt access) for one server back to the start."""
     form, resp = await guarded_post(request)
     if resp:
-        return resp
-    gid = parse_id(form.get("guild_id")) or 0
+        return resp    gid = parse_id(form.get("guild_id")) or 0
     reason = str(form.get("reason", "")).strip()[:300]
     uids = await run(db.reset_registrations, gid or None)
     n = len(uids)
@@ -4997,8 +4988,7 @@ async def device_reset_now(request):
             try:
                 uu = b0.get_user(uid) or await b0.fetch_user(uid)
                 dname = str(uu) if uu else ""
-            except Exception:  # noqa: BLE001
-                dname = ""
+            except Exception:  # noqa: BLE001                dname = ""
     username = await run(db.resolve_web_user_for_discord, uid, dname)
     if not username:
         flash(request, "No website account is linked to that Discord ID. Use 'Link website account to Discord' below.")
@@ -5497,8 +5487,7 @@ async def _imagine_monid(request, key: str, prompt: str, ratio: str, model: str,
         out = await autoedit.gpt_picture(key, prompt, ratio, model, refs, "making your image")
         return 200, out
     except autoedit.MemberStop as e:
-        return 402, str(e).replace("press Make it again", "try again").replace("Press Make it again", "Try again")
-    except autoedit.ProviderError as e:
+        return 402, str(e).replace("press Make it again", "try again").replace("Press Make it again", "Try again")    except autoedit.ProviderError as e:
         return 400, f"ChatGPT couldn't make this image: {e.detail[:220].rstrip('.')}."
     except autoedit.Stop as e:
         await _img_problem(f"Monid: {e}")
@@ -5775,6 +5764,35 @@ async def whop_alerts_save(request):
 _WHOP_MONITOR_STATUS = {"running": False, "last_poll": None, "last_success": None, "active_count": 0, "feed_count": 0, "channel_id": "", "channel_ready": False, "snapshot_sent": False, "last_error": "Monitor has not started.", "last_attempt": None, "last_attempt_error": ""}
 
 
+def _whop_audience_requirements(campaign):
+    """Return only audience/eligibility criteria explicitly present in feed data."""
+    labels = {
+        "min_followers":"Minimum followers","minimum_followers":"Minimum followers","followers_min":"Minimum followers",
+        "min_views":"Minimum views","minimum_views":"Minimum views","views_min":"Minimum views",
+        "countries":"Eligible countries","allowed_countries":"Eligible countries","eligible_countries":"Eligible countries",
+        "country":"Country","age_requirement":"Age requirement","min_age":"Minimum age","max_age":"Maximum age",
+        "maximum_age":"Maximum age","niche":"Required niche","required_niche":"Required niche",
+        "creator_eligibility":"Creator eligibility","eligibility":"Eligibility","requirements":"Requirements",
+        "audience_requirements":"Audience requirements","audience":"Audience",
+    }
+    found=[]; seen=set()
+    def render(v):
+        if isinstance(v,(dict,list)): return json.dumps(v,ensure_ascii=False,separators=(",",":"))[:700]
+        return str(v)[:700] if v not in (None,"") else ""
+    def walk(obj,depth=0):
+        if depth>5 or not isinstance(obj,dict): return
+        for k,v in obj.items():
+            key=str(k).strip().lower().replace("-","_").replace(" ","_")
+            label=labels.get(key)
+            if label and v not in (None,"",[],{}):
+                text_value=render(v); marker=(label,text_value)
+                if marker not in seen:
+                    seen.add(marker); found.append((label,text_value))
+            if isinstance(v,dict): walk(v,depth+1)
+    walk(campaign)
+    return found
+
+
 async def _whop_campaign_monitor():
     # Poll feed independently of Discord gateway; queue deliveries while reconnecting.
     _WHOP_MONITOR_STATUS.update(running=True, last_error="", last_attempt_error="", last_poll=time.time())
@@ -5960,16 +5978,19 @@ async def _whop_campaign_monitor():
                     detected = dt.datetime.now(dt.timezone.utc).strftime("%B %-d, %Y")
                     reward_display = rate_text
                     budget_display = f"${remaining:,.0f}" if isinstance(remaining,(int,float)) else "Not provided"
+                    audience_items = _whop_audience_requirements(campaign)
+                    audience_text = "\\n".join(f"• **{label}:** {value}" for label, value in audience_items[:10]) or "Not disclosed in the available campaign feed."
                     body = (
-                        "━━━━━━━━━━━━━━━━━━━━━━\n\n"
-                        f"🎯 **Campaign:** {str(campaign.get('title','Untitled'))[:240]}\n"
-                        f"🏢 **Brand:** {str(org.get('name') or 'Unknown')[:200]}\n"
-                        f"💰 **Reward:** {reward_display[:200]}\n"
-                        f"📊 **Budget Remaining:** {budget_display}\n"
-                        f"🌐 **Platforms:** {platforms[:500]}\n"
-                        f"🕒 **Detected:** {detected}\n\n"
-                        ":white_check_mark: **locate byd:** David_5522\n\n"
-                        f"🔗 [**VIEW CAMPAIGN**]({link})\n\n"
+                        "━━━━━━━━━━━━━━━━━━━━━━\\n\\n"
+                        f"🎯 **Campaign:** {str(campaign.get('title','Untitled'))[:240]}\\n"
+                        f"🏢 **Brand:** {str(org.get('name') or 'Unknown')[:200]}\\n"
+                        f"💰 **Reward:** {reward_display[:200]}\\n"
+                        f"📊 **Budget Remaining:** {budget_display}\\n"
+                        f"🌐 **Platforms:** {platforms[:500]}\\n"
+                        f"👥 **Audience Requirements:**\\n{audience_text[:1100]}\\n"
+                        f"🕒 **Detected:** {detected}\\n\\n"
+                        ":white_check_mark: **locate byd:** David_5522\\n\\n"
+                        f"🔗 [**VIEW CAMPAIGN**]({link})\\n\\n"
                         "━━━━━━━━━━━━━━━━━━━━━━"
                     )
                     embed = discord.Embed(
@@ -5997,8 +6018,7 @@ async def _whop_campaign_monitor():
                         "platforms": platforms[:500],
                         "link": link,
                         "detected": dt.datetime.now(dt.timezone.utc).isoformat(),
-                    })
-                    await run(db.set_setting, "whop_campaign_history", json.dumps(history[:100], ensure_ascii=False))
+                    })                    await run(db.set_setting, "whop_campaign_history", json.dumps(history[:100], ensure_ascii=False))
                     known.add(str(campaign["id"]))
                 # Do NOT mark every feed ID as seen here. If the channel is unset,
                 # inaccessible, or send fails, leave fresh IDs pending so a later poll
