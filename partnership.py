@@ -18,10 +18,18 @@ def panel():
         description=("Interested in partnering with **David_5522**?\n\n"
         "Press the button below and submit your partnership proposal. Your request will be sent privately by email for review. "
         "Please wait for a response; submitting a request does not guarantee approval."), color=0x2747C7)
-    view = discord.ui.View(timeout=None)
-    view.add_item(discord.ui.Button(label="Apply for Partnership", style=discord.ButtonStyle.primary,
-                                    emoji="🤝", custom_id="partnership:open"))
+    view = PartnershipPersistentView()
     return embed, view
+
+class PartnershipPersistentView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+        self.add_item(discord.ui.Button(label="Apply for Partnership", style=discord.ButtonStyle.primary, emoji="🤝", custom_id="partnership:open"))
+
+    @discord.ui.button(label="Apply for Partnership", style=discord.ButtonStyle.primary, emoji="🤝", custom_id="partnership:open")
+    async def apply_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(PartnershipModal())
+
 
 class PartnershipModal(discord.ui.Modal):
     def __init__(self):
@@ -49,9 +57,8 @@ class PartnershipModal(discord.ui.Modal):
         except (discord.Forbidden, discord.HTTPException): pass
         await interaction.followup.send("Request submitted successfully. Please wait for a response.", ephemeral=True)
 
-async def on_component(interaction: discord.Interaction, cid: str):
-    if cid == "partnership:open":
-        await interaction.response.send_modal(PartnershipModal())
+def register_persistent_view():
+    bot.add_view(PartnershipPersistentView())
 
 @bot.tree.command(name="partnershippanel", description="Post the David_5522 partnership application panel")
 @app_commands.guild_only()
