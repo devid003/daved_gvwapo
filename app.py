@@ -6435,6 +6435,8 @@ app = Starlette(
         Route("/v/r/{token}", reg_verify_page),
         Route("/v/r/{token}", reg_verify_submit, methods=["POST"]),
         Route("/v/{token}", verify_page),
+        Route("/v/{token}", verify_submit, methods=["POST"]),
+        Route("/security/phone", security_phone, methods=["POST"]),
     ],
     middleware=[Middleware(SessionMiddleware, secret_key=SECRET_KEY)],
     lifespan=lifespan,
