@@ -547,11 +547,17 @@ async def social_warmup_member_save(request):
     if provider not in ("youtube","facebook") or category not in _SW_CATEGORIES or fmt not in _SW_FORMATS:
         return HTMLResponse("Invalid platform/category/format.",status_code=400)
     token_blob = await _sw_get(f"sw_token:{username}:{provider}", "")
-    if not token_blob: return HTMLResponse("Link the selected account first.",status_code=400)
+    if not token_blob: return HTMLResponse("Link the selected account first.", status_code=400)
+    account_id = str(form.get("account_id", "")).strip()
+    meta_raw = await _sw_get(f"sw_meta:{username}:{provider}", "[]")
+    try: accounts = json.loads(meta_raw) if meta_raw else []
+    except Exception: accounts = []
+    if not account_id or not any(str(a.get("id","")) == account_id for a in accounts):
+        return HTMLResponse("Select a channel/page that belongs to your linked OAuth account.", status_code=400)
     raw = await _sw_get("sw_member:" + username, "{}")
     try: prefs = json.loads(raw) if raw else {}
     except Exception: prefs = {}
-    prefs[provider] = {"category":category,"format":fmt,"active":active=="1",
+    prefs[provider] = {"account_id":account_id,"category":category,"format":fmt,"active":active=="1",
                        "updated_at":dt.datetime.now(dt.timezone.utc).isoformat()}
     await _sw_save("sw_member:" + username, json.dumps(prefs))
     flash(request, "Category and warm-up preferences saved. Automated engagement is intentionally not simulated; use platform-approved publishing tools.")
@@ -6415,8 +6421,8 @@ app = Starlette(
         Route("/", index),
         Route("/social-warmup", social_warmup_admin),
         Route("/social-warmup/save", social_warmup_admin_save, methods=["POST"]),
-        Route("/social-warmup/oauth/{provider}", social_warmup_oauth_start),
         Route("/social-warmup/oauth/callback", social_warmup_oauth_callback),
+        Route("/social-warmup/oauth/{provider}", social_warmup_oauth_start),
         Route("/watch/social-warmup", social_warmup_member),
         Route("/watch/social-warmup/save", social_warmup_member_save, methods=["POST"]),
         Route("/watch/social-warmup/disconnect", social_warmup_disconnect, methods=["POST"]),
