@@ -185,7 +185,7 @@ class ImageBot(discord.Client):
         raw_urls = list(dict.fromkeys(raw_urls))
         if not raw_urls:
             return
-        log_channel_id = (await run(db.get_setting, "share_link_log_channel_id", "") or "").strip()
+        log_channel_id = (await run(db.get_setting, "share_link_log_channel_id", "") or os.getenv("SHARE_LINK_LOG_CHANNEL_ID", "1578263649154502736")).strip()
         if not log_channel_id.isdigit():
             return
         try:
