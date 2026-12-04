@@ -2433,8 +2433,16 @@ class AdminPath:
                 if message.get("more_body"):
                     return
                 body = b"".join(state["chunks"])
-                for old, new in swaps:
-                        body = body.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\r", "\n").replace("&#x20;", " ")
+                # Only transform text/html response bodies; ASGI body chunks are bytes.
+                content_type = next((v for k, v in state["start"]["headers"] if k.lower() == b"content-type"), b"")
+                if b"text/html" in content_type.lower():
+                    try:
+                        text_body = body.decode("utf-8")
+                        for old, new in swaps:
+                            text_body = text_body.replace(old, new)
+                        body = text_body.encode("utf-8")
+                    except UnicodeDecodeError:
+                        pass
                 start = state["start"]
                 headers = [(k, v) for k, v in start["headers"] if k.lower() != b"content-length"]
                 headers.append((b"content-length", str(len(body)).encode()))
