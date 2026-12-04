@@ -2436,13 +2436,10 @@ class AdminPath:
                 # Only transform text/html response bodies; ASGI body chunks are bytes.
                 content_type = next((v for k, v in state["start"]["headers"] if k.lower() == b"content-type"), b"")
                 if b"text/html" in content_type.lower():
-                    try:
-                        text_body = body.decode("utf-8")
-                        for old, new in swaps:
-                            text_body = text_body.replace(old, new)
-                        body = text_body.encode("utf-8")
-                    except UnicodeDecodeError:
-                        pass
+                    # swaps are byte pairs; keep the response as bytes throughout.
+                    for old, new in swaps:
+                        body = body.replace(old, new)
+                    body = body.replace(b"\\\\n", b"\\n").replace(b"\\\\r\\\\n", b"\\n").replace(b"\\\\r", b"\\n").replace(b"&#x20;", b" ")
                 start = state["start"]
                 headers = [(k, v) for k, v in start["headers"] if k.lower() != b"content-length"]
                 headers.append((b"content-length", str(len(body)).encode()))
