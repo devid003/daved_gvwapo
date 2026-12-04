@@ -293,6 +293,10 @@ async def on_interaction(interaction: discord.Interaction):
         import feedback
         await feedback.on_component(interaction, _cid)
         return
+    if _cid.startswith("partnership:"):
+        import partnership
+        await partnership.on_component(interaction, _cid)
+        return
     if _cid.startswith("dvr:"):
         import devreset
         await devreset.on_component(interaction, _cid)
