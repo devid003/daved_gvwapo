@@ -20,7 +20,7 @@
 <section class="panel"><div class="panel-head"><h2>Member flow</h2></div><div class="panel-body">Members open Watch → Social Warm-Up → Add Link → authorize their own YouTube channel or Facebook Pages → select page/channel, niche, and format. OAuth tokens are encrypted at rest with the application's persistent SECRET_KEY-derived key.</div></section>
 {% else %}
 <div class="strip"><div><div class="v">{{ username }}</div><div class="k">Signed-in member</div></div><div><div class="v">{{ connected.youtube|length }}</div><div class="k">YouTube channels</div></div><div><div class="v">{{ connected.facebook|length }}</div><div class="k">Facebook Pages</div></div></div>
-<div class="row" style="margin-bottom:18px"><a class="btn" href="/watch">← Back to Watch</a><a class="btn primary" href="/social-warmup/oauth/youtube">＋ Link YouTube</a><a class="btn primary" href="/social-warmup/oauth/facebook">＋ Link Facebook Pages</a></div>
+<div class="row" style="margin-bottom:18px"><a class="btn" href="/watch">← Back to Watch</a>{% if google_ready %}<a class="btn primary" href="/social-warmup/oauth/youtube">＋ Link YouTube</a>{% endif %}{% if facebook_ready %}<a class="btn primary" href="/social-warmup/oauth/facebook">＋ Link Facebook Pages</a>{% endif %}</div>
 {% for provider,label in [('youtube','YouTube'),('facebook','Facebook')] %}
 <section class="panel"><div class="panel-head"><div><h2>{{ label }}</h2><p>Connect with official OAuth. Passwords are never requested by $yndicate.</p></div><span class="badge {{ 'ok' if connected[provider] else 'off' }}">{{ 'Linked' if connected[provider] else 'Not linked' }}</span></div>
 <div class="panel-body">
@@ -33,7 +33,7 @@
 <label class="field" style="margin-top:12px">Content planning status<select name="active"><option value="0" {{ 'selected' if not prefs.get(provider,{}).get('active') }}>Paused</option><option value="1" {{ 'selected' if prefs.get(provider,{}).get('active') }}>Enable content planning</option></select></label>
 <div class="row" style="margin-top:16px"><button class="btn primary" type="submit">Save category</button></div></form>
 <form method="post" action="/watch/social-warmup/disconnect" style="margin-top:12px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="provider" value="{{ provider }}"><button class="btn bad" type="submit">Disconnect {{ label }}</button></form>
-{% else %}<p class="muted">No {{ label }} account linked yet.</p><a class="btn primary" href="/social-warmup/oauth/{{ provider }}">Add Link</a>{% endif %}
+{% else %}<p class="muted">No {{ label }} account linked yet.</p>{% if (google_ready if provider == 'youtube' else facebook_ready) %}<a class="btn primary" href="/social-warmup/oauth/{{ provider }}">Add Link</a>{% else %}<span class="badge off">OAuth not configured by admin</span>{% endif %}{% endif %}
 </div></section>
 {% endfor %}
 <div class="panel"><div class="panel-body"><strong>Automation scope</strong><p class="small muted">This panel stores your connected account, niche, and content-planning preference. It does not fabricate views, likes, follows, comments, watch time, or other engagement. Actual publishing/scheduling must be implemented separately against each platform's approved API permissions.</p></div></div>
