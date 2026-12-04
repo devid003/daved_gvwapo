@@ -43,7 +43,8 @@ import antinuke  # noqa: E402  (stops someone from wrecking the server fast)
 import prompt_commands  # noqa: E402,F401  (adds /ghibli, /cooking, ... commands)
 import tickets  # noqa: E402,F401  (support tickets: panel, AI first reply, mod notify)
 import verify  # noqa: E402,F401  (David_5522 Verifier: verify -> DM code -> redeem -> role)
-import feedback  # noqa: E402,F401  ($yndicate feedback: panel -> modal -> save + email owner)
+import feedback  # noqa: E402
+import partnership  # noqa: E402 (partnership request panel),F401  ($yndicate feedback: panel -> modal -> save + email owner)
 import mailer  # noqa: E402  (sends feedback email via Resend HTTP API, SMTP fallback)
 import devreset  # noqa: E402,F401  (device-reset: request panel -> dashboard -> code redeem)
 import prompts as promptlib  # noqa: E402
