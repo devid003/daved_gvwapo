@@ -545,7 +545,8 @@ async def whop_access_save(request):
     flash(request, "Whop redeem access settings saved. Members will receive this role after successful redemption.")
     return redirect(f"/codes?guild_id={gid}")
 
-async def redeem_logcat_page(request):    """Admin-only web view of successful access-code redemptions."""
+async def redeem_logcat_page(request):
+    """Admin-only web view of successful access-code redemptions."""
     if not authed(request):
         return redirect("/login")
     data = await run(db.overview)
@@ -1542,7 +1543,8 @@ async def status_save(request):
     return redirect("/status")
 
 
-async def status_channel_save(request):    form, resp = await guarded_post(request)
+async def status_channel_save(request):
+    form, resp = await guarded_post(request)
     if resp:
         return resp
     allowed = await run(db.allowed_guild_ids)
@@ -5538,7 +5540,8 @@ async def _imagine_monid(request, key: str, prompt: str, ratio: str, model: str,
             await run(autoedit.pub_drop, name)
 
 
-async def watch_imagine(request):    """POST JSON {prompt, ratio[, key, image]}: make one image for a logged-in member. Returns the image itself."""
+async def watch_imagine(request):
+    """POST JSON {prompt, ratio[, key, image]}: make one image for a logged-in member. Returns the image itself."""
     if not member_authed(request):
         return JSONResponse({"ok": False}, status_code=401)
     username = request.session.get("member")
