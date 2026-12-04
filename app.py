@@ -2434,7 +2434,7 @@ class AdminPath:
                     return
                 body = b"".join(state["chunks"])
                 for old, new in swaps:
-                    body = body.replace(old, new)
+                        body = body.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\r", "\n").replace("&#x20;", " ")
                 start = state["start"]
                 headers = [(k, v) for k, v in start["headers"] if k.lower() != b"content-length"]
                 headers.append((b"content-length", str(len(body)).encode()))
