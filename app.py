@@ -89,7 +89,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
         maintenance_on = await run(db.get_setting, "site_maintenance", "0") == "1"
         # Keep only the admin control panel available to authenticated admins.
         admin_paths = {
-            "/", "/login", "/logout","/usage", "/usage.csv", "/servers/add", "/servers/remove",
+            "/", "/login", "/logout", "/bot-config", "/bot-config/save","/usage", "/usage.csv", "/servers/add", "/servers/remove",
                      "/tickets", "/tickets/save", "/tickets/ai/save", "/members/set",
                      "/codes", "/codes/new", "/codes/delete", "/codes/panel", "/codes/panel/remove",
                      "/codes/log/save", "/codes/whop-access/save", "/redeem-logcat", "/invites", "/invites/save",
@@ -312,6 +312,53 @@ async def logout(request):
 
 
 # ---------- pages ----------
+async def bot_config_page(request):
+    if not authed(request):
+        return redirect("/login")
+    return templates.TemplateResponse(request=request, name="bot_config.html", context={
+        "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
+        "guild_id": await run(db.get_setting, "bot_config_guild_id", ""),
+        "report_channel_id": await run(db.get_setting, "bot_config_report_channel_id", ""),
+        "log_channel_id": await run(db.get_setting, "bot_config_log_channel_id", ""),
+        "alert_channel_id": await run(db.get_setting, "bot_config_alert_channel_id", ""),
+        "bot_online": discord_bot.bot.is_ready(),
+    })
+
+
+async def bot_config_save(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    gid = parse_id(form.get("guild_id"))
+    ids = {key: str(form.get(key, "")).strip() for key in ("report_channel_id", "log_channel_id", "alert_channel_id")}
+    if not gid:
+        flash(request, "Enter a valid Discord Server ID (15–20 digits).")
+        return redirect("/bot-config")
+    if any(value and not parse_id(value) for value in ids.values()):
+        flash(request, "Each channel ID must be a valid Discord ID (15–20 digits), or left blank.")
+        return redirect("/bot-config")
+    bot = discord_bot.bot
+    guild = bot.get_guild(gid) if bot.is_ready() else None
+    if guild is None:
+        flash(request, "Bot is not connected to that server. Confirm Server ID and bot membership.")
+        return redirect("/bot-config")
+    for label, cid in ids.items():
+        if cid:
+            channel = guild.get_channel(int(cid))
+            if channel is None:
+                flash(request, f"{label.replace('_', ' ').title()} must be a channel in the selected server.")
+                return redirect("/bot-config")
+            perms = channel.permissions_for(guild.me)
+            if not perms.view_channel or not perms.send_messages:
+                flash(request, f"Bot needs View Channel and Send Messages permissions in {channel.name}.")
+                return redirect("/bot-config")
+    await run(db.set_setting, "bot_config_guild_id", str(gid))
+    for key, value in ids.items():
+        await run(db.set_setting, "bot_config_" + key, value)
+    flash(request, "Bot channel configuration saved.")
+    return redirect("/bot-config")
+
+
 async def index(request):
     if not authed(request):
         return redirect("/login")
@@ -997,7 +1044,8 @@ async def members_set(request):
     return redirect("/")
 
 async def maintenance_toggle(request):
-    form, resp = await guarded_post(request)    if resp:
+    form, resp = await guarded_post(request)
+    if resp:
         return resp
     enabled = str(form.get("enabled", "")) == "1"
     await run(db.set_setting, "site_maintenance", "1" if enabled else "0")
@@ -1496,7 +1544,8 @@ async def status_save(request):
 
 async def status_channel_save(request):    form, resp = await guarded_post(request)
     if resp:
-        return resp    allowed = await run(db.allowed_guild_ids)
+        return resp
+    allowed = await run(db.allowed_guild_ids)
     cid = str(form.get("channel", "")).strip()
     b = discord_bot.bot
     if not cid:
@@ -6007,7 +6056,8 @@ async def _whop_campaign_monitor():
                         "platforms": platforms[:500],
                         "link": link,
                         "detected": dt.datetime.now(dt.timezone.utc).isoformat(),
-                    })                    await run(db.set_setting, "whop_campaign_history", json.dumps(history[:100], ensure_ascii=False))
+                    })
+                    await run(db.set_setting, "whop_campaign_history", json.dumps(history[:100], ensure_ascii=False))
                     known.add(str(campaign["id"]))
                 # Do NOT mark every feed ID as seen here. If the channel is unset,
                 # inaccessible, or send fails, leave fresh IDs pending so a later poll
@@ -6077,6 +6127,8 @@ async def lifespan(app):
 app = Starlette(
     routes=[
         Route("/", index),
+        Route("/bot-config", bot_config_page),
+        Route("/bot-config/save", bot_config_save, methods=["POST"]),
         Route("/whop-campaigns", whop_campaigns_page),
         Route("/dashboard/whop-campaigns", whop_campaigns_page),
         Route("/login", login, methods=["GET", "POST"]),
