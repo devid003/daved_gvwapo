@@ -5770,7 +5770,7 @@ async def _whop_rules_auto_poster():
                         body = str(await run(db.get_setting, "whop_rules_auto_message", "") or "").strip()
                         # Admin textarea may store escaped newline sequences; convert them
                         # before sending so Discord displays separate lines, not literal \n.
-                        body = body.replace("\\\\r\\\n", "\n").replace("\\\n", "\n").replace("\\\\r", "\n")
+                        body = body.replace('\\r\\n', '\n').replace('\\n', '\n').replace('\\r', '\n').replace('\r\n', '\n').replace('\r', '\n')
                         if body:
                             embed = discord.Embed(description=body[:4096], color=discord.Color.from_rgb(88, 101, 242))
                             embed.set_footer(text="$yndicate Security Logs • Rules Notice")
