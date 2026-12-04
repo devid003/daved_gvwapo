@@ -108,7 +108,7 @@ async def _weblogin_reply(gid: int, user) -> dict:
                            "gave you, then tap **Open tutorials** again."}
     existing = await run(db.get_web_user_by_discord, user.id)
     if existing is not None and getattr(existing, "active", True):
-        return {"content": "✅ You already have a Tutorials account.\\nYour account is already registered. Please log in instead.\\n\\n🔗 " + (f"{security.PUBLIC_URL}/login" if security.PUBLIC_URL else "Open the tutorials login page.")}
+        return {"content": "✅ You already have a Tutorials account.\nYour account is already registered. Please log in instead.\n\n🔗 " + (f"{security.PUBLIC_URL}/login" if security.PUBLIC_URL else "Open the tutorials login page.")}
 
     code = await run(security.new_web_signup_code_sync, user.id, str(user))
     if not security.PUBLIC_URL:

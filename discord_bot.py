@@ -206,8 +206,8 @@ class ImageBot(discord.Client):
                 safe_urls.append(urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", "")))
             embed = discord.Embed(title="🔗 Link share detected", color=0x5865F2, timestamp=message.created_at)
             embed.add_field(name="Member", value=f"{message.author} ({message.author.id})", inline=False)
-            embed.add_field(name="Server / Channel", value=f"{message.guild.name} ({message.guild.id})\\n#{getattr(message.channel, 'name', 'unknown')} ({message.channel.id})", inline=False)
-            embed.add_field(name="Detected URLs (query strings hidden)", value="\\n".join(f"• {u}" for u in safe_urls)[:1024], inline=False)
+            embed.add_field(name="Server / Channel", value=f"{message.guild.name} ({message.guild.id})\n#{getattr(message.channel, 'name', 'unknown')} ({message.channel.id})", inline=False)
+            embed.add_field(name="Detected URLs (query strings hidden)", value="\n".join(f"• {u}" for u in safe_urls)[:1024], inline=False)
             embed.add_field(name="Original message", value=f"[Jump to message]({message.jump_url})", inline=False)
             await log_channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
         except discord.Forbidden:

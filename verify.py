@@ -164,7 +164,7 @@ async def _send_verification_log(interaction: discord.Interaction, status: str, 
     embed.add_field(name="Discord ID", value=str(user.id), inline=True)
     embed.add_field(name="Profile", value=f"<@{user.id}>", inline=True)
     embed.add_field(name="Server", value=f"{guild.name} ({guild.id})", inline=False)
-    embed.add_field(name="Result / Code", value=details[:1000] + (f"\\nCode: `{code}`" if code else ""), inline=False)
+    embed.add_field(name="Result / Code", value=details[:1000] + (f"\nCode: `{code}`" if code else ""), inline=False)
     embed.set_author(name=BRAND)
     if avatar:
         embed.set_thumbnail(url=avatar)
