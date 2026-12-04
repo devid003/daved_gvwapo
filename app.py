@@ -2440,6 +2440,19 @@ class AdminPath:
         if path == "/":
             html = await _render_landing()
             return await self._send(send, 200, html.encode())
+
+        # Keep ordinary declared website endpoints reachable on the canonical
+        # domain too. Previously AdminPath returned a blanket 404 for every
+        # non-prefixed path, including valid pages and APIs, making the whole
+        # site appear broken after ADMIN_PATH was enabled.
+        original_scope = scope
+        for route in getattr(self.app, "routes", ()):
+            try:
+                match, _child_scope = route.matches(original_scope)
+                if getattr(match, "name", str(match)) == "FULL":
+                    return await self.app(scope, receive, send)
+            except Exception:
+                continue
         return await self._send(send, 404, _plain_page("Not found", "This page doesn't exist."))
 
     @staticmethod
