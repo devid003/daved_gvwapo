@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Bot Configuration{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Bot Configuration</h1><p>Configure Discord server and channel IDs from the admin dashboard.</p></div><span>{{ "Bot connected" if bot_online else "Bot offline" }}</span></div>
+{% if flash %}<div class="notice">{{ flash }}</div>{% endif %}
+<section class="panel">
+  <div class="panel-head"><div><h2>Discord routing</h2><p>Saved persistently in the application database.</p></div></div>
+  <form method="post" action="/bot-config/save" class="panel-body">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="guild_id">Discord Server ID</label>
+    <input id="guild_id" name="guild_id" type="text" inputmode="numeric" pattern="[0-9]{15,20}" maxlength="20" required value="{{ guild_id }}" placeholder="15–20 digit server ID">
+    <p class="muted small">The bot must currently be in this server.</p>
+    <label for="report_channel_id">Report Channel ID</label>
+    <input id="report_channel_id" name="report_channel_id" type="text" inputmode="numeric" pattern="[0-9]{15,20}" maxlength="20" value="{{ report_channel_id }}" placeholder="Leave blank to unset">
+    <label for="log_channel_id">Log Channel ID</label>
+    <input id="log_channel_id" name="log_channel_id" type="text" inputmode="numeric" pattern="[0-9]{15,20}" maxlength="20" value="{{ log_channel_id }}" placeholder="Leave blank to unset">
+    <label for="alert_channel_id">Alert Channel ID</label>
+    <input id="alert_channel_id" name="alert_channel_id" type="text" inputmode="numeric" pattern="[0-9]{15,20}" maxlength="20" value="{{ alert_channel_id }}" placeholder="Leave blank to unset">
+    <div class="row" style="margin-top:18px"><button class="btn primary" type="submit">Save Configuration</button></div>
+  </form>
+</section>
+<p class="muted small">Validation checks server membership, channel ownership, and bot send permissions. These shared values are saved as configuration; feature-specific channel settings remain in effect until individually wired to this shared routing.</p>
+{% endblock %}
