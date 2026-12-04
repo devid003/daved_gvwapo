@@ -362,7 +362,9 @@ async def bot_config_save(request):
 
 async def index(request):
     if not authed(request):
-        return redirect("/login")
+        # Members must never land on the owner panel. Send them to the tutorials,
+        # or the member login if they aren't signed in. The admin panel stays at /login.
+        return redirect("/watch" if member_authed(request) else "/members/login")
     data = await run(db.overview)
     b = discord_bot.bot
     ready = _bot_online()
