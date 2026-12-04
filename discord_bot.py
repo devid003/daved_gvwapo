@@ -328,7 +328,7 @@ async def redeem_id_enforcement():
                     continue
                 # A correctly tagged server nickname (e.g. "Alex ID0027") is
                 # accepted as an ID key even if historical redeem logs are absent.
-                has_id_tag = bool(__import__("re").search(r"\\bID\\s*0*\\d{1,}\b", member.display_name, __import__("re").IGNORECASE))
+                has_id_tag = bool(__import__("re").search(r"\bID\s*0*\d+\b", member.display_name, __import__("re").IGNORECASE))
                 if member.id in redeemed or has_id_tag:
                     continue
                 joined = member.joined_at
