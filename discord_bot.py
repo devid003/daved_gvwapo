@@ -804,6 +804,19 @@ async def start_with_backoff(token: str):
         try:
             await bot.connect(reconnect=True)
             return
+        except RuntimeError as e:
+            if "session is closed" not in str(e).lower():
+                raise
+            log.exception("Discord HTTP session closed unexpectedly; rebuilding the HTTP client and retrying.")
+            try:
+                await bot.http.close()
+            except Exception:
+                pass
+            bot.http = discord.http.HTTPClient(bot.loop)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 1800)
+            await bot.login(token)
+            continue
         except discord.PrivilegedIntentsRequired:
             ic = bot._connection._intents
             if ic.message_content:
