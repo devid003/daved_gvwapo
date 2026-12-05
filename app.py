@@ -101,7 +101,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
                      "/device-resets", "/device-resets/save", "/device-resets/panel", "/device-resets/panel/remove",
                      "/device-resets/link-account",
                      "/device-resets/reset", "/device-resets/send-code", "/device-resets/delete",
-                     "/image/toggle", "/maintenance/toggle", "/whop-alerts/save", "/clipping-campaigns", "/clipping-alerts/save", "/clipping-campaigns/import", "/vyro-relay/save", "/vyro-relay/test", "/vyro-relay/publish", "/redeem-kick/run", "/redeem-kick/cancel", "/uploads", "/antinuke",
+                     "/image/toggle", "/maintenance/toggle", "/whop-alerts/save", "/clipping-campaigns", "/clipping-alerts/save", "/clipping-campaigns/import", "/vyro-relay/save", "/vyro-relay/test", "/redeem-kick/run", "/redeem-kick/cancel", "/uploads", "/antinuke",
                      "/antinuke/save", "/links", "/links/save", "/links/invites",
                      "/unsent", "/unsent/save", "/unsent/channel", "/status",
                      "/status/save", "/status/channel", "/status.json", "/ip-locator",
@@ -500,40 +500,6 @@ async def vyro_relay_save(request):
         return redirect("/whop-campaigns#vyro-relay")
     await run(db.set_setting, vyro_relay.DEST_KEY, channel)
     flash(request, "Vyro campaign alert channel saved.")
-    return redirect("/whop-campaigns#vyro-relay")
-
-
-async def vyro_campaign_publish(request):
-    form, resp = await guarded_post(request)
-    if resp:
-        return resp
-    campaign = " ".join(str(form.get("campaign", "")).split())[:200]
-    creator = " ".join(str(form.get("creator", "")).split())[:120]
-    platforms = " ".join(str(form.get("platforms", "")).split())[:100]
-    rate = " ".join(str(form.get("rate", "")).split())[:100]
-    budget = " ".join(str(form.get("budget", "")).split())[:100]
-    ends = " ".join(str(form.get("ends", "")).split())[:80]
-    link = str(form.get("link", "")).strip()[:500]
-    if not campaign or not rate:
-        flash(request, "Campaign title and pay rate are required.")
-        return redirect("/whop-campaigns#vyro-relay")
-    if link and not re.fullmatch(r"https?://[^\s]+", link, re.I):
-        flash(request, "Enter a valid http(s) campaign link, or leave it blank.")
-        return redirect("/whop-campaigns#vyro-relay")
-    if not discord_bot.bot.is_ready():
-        flash(request, "Campaign saved was not sent: the Discord bot is offline. Try publishing again when Online.")
-        return redirect("/whop-campaigns#vyro-relay")
-    item = {"id": link or ("manual:" + re.sub(r"\W+", "-", campaign.lower()) + ":" + str(int(time.time()))),
-            "campaign": campaign, "creator": creator, "status": "Published from website",
-            "platforms": platforms, "ends": ends, "rate": rate, "budget": budget,
-            "paid": "", "remaining": "", "link": link, "relayed_at": time.time(), "source": "website"}
-    if not await vyro_relay.send(discord_bot.bot, item):
-        flash(request, "Discord notification failed: " + (vyro_relay.STATUS.get("last_error") or "unknown error"))
-        return redirect("/whop-campaigns#vyro-relay")
-    history = await run(vyro_relay._load, vyro_relay.HISTORY_KEY, [])
-    history.insert(0, item)
-    await run(db.set_setting, vyro_relay.HISTORY_KEY, json.dumps(history[:100], ensure_ascii=False))
-    flash(request, "Vyro campaign published on the website and notification sent to your Discord announce channel.")
     return redirect("/whop-campaigns#vyro-relay")
 
 
@@ -6592,7 +6558,6 @@ app = Starlette(
         Route("/whop-alerts/save", whop_alerts_save, methods=["POST"]),
         Route("/vyro-relay/save", vyro_relay_save, methods=["POST"]),
         Route("/vyro-relay/test", vyro_relay_test, methods=["POST"]),
-        Route("/vyro-relay/publish", vyro_campaign_publish, methods=["POST"]),
         Route("/redeem-kick/run", redeem_kick_run, methods=["POST"]),
         Route("/redeem-kick/cancel", redeem_kick_cancel, methods=["POST"]),
         Route("/partnership", partnership_dashboard),
