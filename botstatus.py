@@ -266,6 +266,24 @@ async def _remove_duplicates(ch, keep_id: int) -> None:
         log.warning("Could not clean old status posts in %s: %s", ch.id, ex)
 
 
+async def _channel_in_category(guild, category):
+    """A category ID was saved as the status channel. Discord can't post into a category,
+    so use the first text channel in it the bot can write to, or create #bot-status there."""
+    me = guild.me
+    for c in category.text_channels:
+        perms = c.permissions_for(me)
+        if perms.view_channel and perms.send_messages and perms.embed_links:
+            return c
+    try:
+        made = await category.create_text_channel("bot-status", reason="Bot status channel (category was set)")
+        log.info("Created #bot-status in category %s for the status message", category.id)
+        return made
+    except discord.HTTPException as ex:
+        log.warning("Status category %s has no usable text channel and I couldn't create one: %s",
+                    category.id, ex)
+        return None
+
+
 async def _targets():
     out = []
     # Maintenance status must still be published to the configured status
@@ -280,6 +298,8 @@ async def _targets():
             continue
         guild = bot.get_guild(gid)
         ch = guild.get_channel(cid) if guild else None
+        if isinstance(ch, discord.CategoryChannel):
+            ch = await _channel_in_category(guild, ch)
         if ch is None:
             log.warning("Configured status channel %s is unavailable in guild %s", cid, gid)
             continue
