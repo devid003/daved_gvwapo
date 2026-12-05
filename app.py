@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import json
+import audioop_fallback  # noqa: F401  (must come before discord on Python 3.13 / Wasmer)
 import discord
 from html import escape as html_escape
 import secrets

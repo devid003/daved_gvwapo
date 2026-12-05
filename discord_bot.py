@@ -12,6 +12,7 @@ import time
 import urllib.parse
 
 import aiohttp
+import audioop_fallback  # noqa: F401  (must come before discord on Python 3.13 / Wasmer)
 import discord
 from discord import app_commands
 from discord.ext import tasks
