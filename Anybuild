@@ -3,8 +3,6 @@ load("//anybuild/tools:python.bzl", "python_build", "python_config", "python_ser
 config = python_config(
     schema = 1,
     commands = {
-        "install": "true",
-        "build": "true",
         "start": "uvicorn app:app --host 0.0.0.0 --port 8000",
     },
     python_main_file = "app.py",
@@ -14,4 +12,14 @@ config = python_config(
 
 build = python_build(config)
 
-python_serve(config, build, name = "syndicate-dashboard")
+python_serve(
+    config,
+    build,
+    name = "syndicate-dashboard",
+    build_pre = [
+        copy("pyproject.toml"),
+        copy("README.md"),
+        copy("app.py"),
+        copy("discord_bot.py"),
+    ],
+)
