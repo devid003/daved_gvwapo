@@ -1637,20 +1637,38 @@ async def status_channel_save(request):
     if resp:
         return resp
     allowed = await run(db.allowed_guild_ids)
-    cid = str(form.get("channel", "")).strip()
+    # A pasted category/channel ID wins over the dropdown.
+    cid = str(form.get("channel_id", "")).strip() or str(form.get("channel", "")).strip()
     b = discord_bot.bot
     if not cid:
         for gid in allowed:
             await run(db.set_setting, f"health_ch:{gid}", "")
         flash(request, "Saved. The bot won't post a status in Discord anymore.")
         return redirect("/status")
-    ch = b.get_channel(int(cid)) if cid.isdigit() and b.is_ready() else None
+    if not cid.isdigit():
+        flash(request, "That ID should be numbers only. In Discord, right-click the category or channel and choose Copy ID.")
+        return redirect("/status")
+    ch = b.get_channel(int(cid)) if b.is_ready() else None
+    if ch is None and not b.is_ready():
+        # Bot runs elsewhere or is offline: save the ID anyway when there's one approved server.
+        if len(allowed) == 1:
+            gid = next(iter(allowed))
+            await run(db.set_setting, f"health_ch:{gid}", cid)
+            await run(db.set_setting, f"health_msg:{gid}", "")
+            flash(request, "Saved. The bot will use this category/channel as soon as it's connected.")
+        else:
+            flash(request, "The bot isn't connected here, so I can't tell which server that ID belongs to.")
+        return redirect("/status")
     if ch is None or getattr(ch, "guild", None) is None or ch.guild.id not in allowed:
-        flash(request, "Pick a channel first.")
+        flash(request, "I can't find that category or channel in your approved server. Check the ID and that the bot can see it.")
         return redirect("/status")
     await run(db.set_setting, f"health_ch:{ch.guild.id}", str(ch.id))
     await run(db.set_setting, f"health_msg:{ch.guild.id}", "")   # fresh post in the new channel
-    flash(request, f"Saved. The bot will keep a status message in #{ch.name}.")
+    if isinstance(ch, discord.CategoryChannel):
+        flash(request, f"Saved. The bot will post the status in the {ch.name} category "
+                       "(in its first text channel, or a new #bot-status channel).")
+    else:
+        flash(request, f"Saved. The bot will keep a status message in #{ch.name}.")
     return redirect("/status")
 
 
