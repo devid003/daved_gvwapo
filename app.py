@@ -6064,48 +6064,8 @@ async def _whop_campaign_monitor():
             # Only post reports once the bot is logged in. While Discord has the host IP
             # blocked (429), every extra API call can extend the block.
             if discord_bot.bot.is_ready() and time.time() - last_active_report >= report_interval:
-                # Active redeemed-ID roster is independently refreshed to its own configured
-                # Redeemed IDs report channel; it must not depend on campaign channel setup.
-                roster = []
-                try:
-                    redeemed_rows = await run(db.list_redeem_logs, None, 1000)
-                    redeemed_map = {}
-                    for row in redeemed_rows:
-                        num = int(getattr(row, "member_number", 0) or 0)
-                        if num > 0:
-                            redeemed_map[int(row.user_id)] = num
-                    active_members = {}
-                    for guild in discord_bot.bot.guilds:
-                        for member in guild.members:
-                            if redeemed_map.get(member.id) and member.id not in active_members:
-                                active_members[member.id] = member
-                    ordered_members = sorted(active_members.values(), key=lambda m: (redeemed_map.get(m.id, 10**9), m.id))
-                    for sequential_id, member in enumerate(ordered_members, start=1):
-                        # Discord nicknames may already contain a trailing ID token.
-                        # Strip repeated ID#### suffixes before adding the canonical report ID.
-                        display_name = str(member.display_name or member.name).strip()
-                        display_name = re.sub(r"(?:\s+ID\d{4})+$", "", display_name, flags=re.IGNORECASE).strip()
-                        roster.append(f"• {display_name} ID{sequential_id:04d} — ID #{sequential_id}")
-                    roster_text = "\n".join(roster[:35]) if roster else "No active redeemed members found."
-                except Exception:
-                    log.exception("Active redeemed-ID roster generation failed")
-                    roster_text = "Roster lookup failed; see service logs."
+                # (The ACTIVE REDEEMED IDs roster report was removed at the owner's request.)
                 now_report = dt.datetime.now(dt.timezone.utc)
-                active_id_embed = discord.Embed(title="🪪 ACTIVE REDEEMED IDs", description=roster_text[:4000], color=0x2ECC71, timestamp=now_report)
-                active_id_embed.add_field(name="Total active redeemed members", value=str(len(roster)), inline=True)
-                redeemed_dest_id = str((await run(db.get_setting, "whop_redeemed_report_channel_id", "")) or "").strip()
-                redeemed_report_channel = discord_bot.bot.get_channel(int(redeemed_dest_id)) if redeemed_dest_id.isdigit() else None
-                if redeemed_report_channel is None and redeemed_dest_id.isdigit():
-                    try:
-                        redeemed_report_channel = await discord_bot.bot.fetch_channel(int(redeemed_dest_id))
-                    except Exception:
-                        log.exception("Could not resolve Redeemed IDs report channel %s", redeemed_dest_id)
-                if redeemed_report_channel is not None and hasattr(redeemed_report_channel, "send"):
-                    active_id_embed.set_footer(text="This notice deletes itself in 5 minutes")
-                    await redeemed_report_channel.send(embed=active_id_embed, delete_after=300)
-                    log.info("Active redeemed IDs report refreshed in configured channel=%s count=%d", redeemed_dest_id, len(roster))
-                else:
-                    log.warning("Redeemed IDs report channel missing/unresolved; configure Redeemed IDs report channel ID in dashboard.")
 
                 # Campaign snapshot is a separate report and only posts when campaigns exist.
                 if active:
