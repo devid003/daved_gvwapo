@@ -29,6 +29,30 @@
   <div><div class="v" id="ov-prompts">{{ prompts_total }}</div><div class="k">Prompts sent</div></div>
 </div>
 
+<section class="panel" id="bot-token">
+  <div class="panel-head"><div><h2>Discord bot token</h2><p>Paste the bot token here instead of in Render's environment. A token saved here is used first; Render's DISCORD_TOKEN is only the backup.</p></div><span class="badge {{ 'live' if bot.online else 'pending' }}">{{ 'Connected' if bot.online else 'Not connected' }}</span></div>
+  <div class="panel-body">
+    <p class="muted small" style="margin:0 0 12px">
+      {% if token_info.source == 'dashboard' %}Using the token saved here{% if token_info.tail %} (ends in <code>{{ token_info.tail }}</code>){% endif %}.
+      {% elif token_info.source == 'render' %}Using DISCORD_TOKEN from Render{% if token_info.tail %} (ends in <code>{{ token_info.tail }}</code>){% endif %}. Save one here to stop needing it.
+      {% else %}No token set yet, so the bot stays offline until you add one.{% endif %}
+    </p>
+    {% if token_info.rejected %}<p style="margin:0 0 12px;color:var(--bad,#e0524f);font-size:14px">Discord rejected this token. Paste a fresh one below; the bot will connect as soon as it's saved.</p>{% endif %}
+    <form method="post" action="/bot-token/save" style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:end">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="field" style="margin:0">New bot token<input type="password" name="token" autocomplete="off" spellcheck="false" placeholder="Paste the token from the Developer Portal" required></label>
+      <button class="btn primary">Save &amp; reconnect</button>
+    </form>
+    {% if token_info.source == 'dashboard' %}
+    <form method="post" action="/bot-token/save" style="margin:10px 0 0" onsubmit="return confirm('Remove the saved token? The bot will fall back to DISCORD_TOKEN on Render, if there is one.')">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="remove">
+      <button class="btn">Remove saved token</button>
+    </form>
+    {% endif %}
+    <p class="muted small" style="margin:12px 0 0">Get it from the Discord Developer Portal: your application → Bot → Reset Token. Anyone with this token can control your bot, so never share it or post it in chat.</p>
+  </div>
+</section>
+
 
 <section class="panel">
   <div class="panel-head"><div><h2>Global Live Logcat</h2><p>Shared persistent member-generation activity feed.</p></div><a class="btn" href="/logcat">Open Global Logcat</a></div>

@@ -90,7 +90,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
         maintenance_on = await run(db.get_setting, "site_maintenance", "0") == "1"
         # Keep only the admin control panel available to authenticated admins.
         admin_paths = {
-            "/", "/dashboard", "/login", "/logout", "/bot-config", "/bot-config/save","/usage", "/usage.csv", "/servers/add", "/servers/remove",
+            "/", "/dashboard", "/bot-token/save", "/login", "/logout", "/bot-config", "/bot-config/save","/usage", "/usage.csv", "/servers/add", "/servers/remove",
                      "/tickets", "/tickets/save", "/tickets/ai/save", "/members/set",
                      "/codes", "/codes/new", "/codes/delete", "/codes/panel", "/codes/panel/remove",
                      "/codes/log/save", "/codes/whop-access/save", "/redeem-logcat", "/invites", "/invites/save",
@@ -387,10 +387,14 @@ async def index(request):
         "staff_ch": await run(db.get_setting, f"tkt_staff_ch:{ticket_gid}", "") if ticket_gid else "",
     }
     ticket_counts = await run(db.ticket_stats)
+    tok, tok_source = await run(discord_bot.current_token)
+    token_info = {"source": tok_source, "tail": tok[-4:] if len(tok) >= 12 else "",
+                  "rejected": bool(discord_bot.TOKEN_STATE.get("rejected")) and not ready}
     ctx = {
         "csrf": csrf_token(request),
         "flash": request.session.pop("flash", None),
         "bot": bot_info,
+        "token_info": token_info,
         "servers": data["servers"],
         "members": members,
         "pending": [m for m in members if m.status == "pending"],
@@ -452,6 +456,32 @@ async def whop_campaigns_page(request):
         "whop_monitor_status": {**_WHOP_MONITOR_STATUS, "last_attempt_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_attempt"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_attempt") else "Never"), "last_poll_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_poll"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_poll") else "Never"), "last_success_display": (dt.datetime.fromtimestamp(_WHOP_MONITOR_STATUS["last_success"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if _WHOP_MONITOR_STATUS.get("last_success") else "Never")}, "whop_monitor_poll_seconds": max(180, int(os.getenv("WHOP_ALERT_POLL_SECONDS", "300"))),
         "nav_path": "/whop-campaigns",
     })
+
+
+_BOT_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{20,}")
+
+
+async def bot_token_save(request):
+    """Save (or remove) the Discord bot token from the Overview page, then reconnect with it."""
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    if str(form.get("action", "")) == "remove":
+        await run(db.set_setting, discord_bot.TOKEN_SETTING, "")
+        flash(request, "Saved token removed. The bot now uses DISCORD_TOKEN from Render." if discord_bot.TOKEN
+              else "Saved token removed. There's no DISCORD_TOKEN on Render either, so the bot will stay offline.")
+    else:
+        token = str(form.get("token", "")).strip().strip('"').strip("'")
+        if token.lower().startswith("bot "):
+            token = token[4:].strip()
+        if not _BOT_TOKEN_RE.fullmatch(token):
+            flash(request, "That doesn't look like a Discord bot token. In the Discord Developer Portal open your "
+                           "application, go to Bot, press Reset Token, and copy the whole token.")
+            return redirect("/dashboard#bot-token")
+        await run(db.set_setting, discord_bot.TOKEN_SETTING, token)
+        flash(request, "Token saved. The bot is reconnecting with it now.")
+    await discord_bot.request_token_reconnect()
+    return redirect("/dashboard#bot-token")
 
 
 async def redeem_kick_run(request):
@@ -6292,9 +6322,12 @@ async def clipping_campaigns_page(request):
         opportunity_rows.append("<tr><td>" + str(rank) + "</td><td><b>" + html_escape(str(item.get("title", "Campaign"))) + "</b><br><span class='muted'>" + html_escape(str(item.get("brand", "Brand not disclosed"))) + "</span></td><td>" + html_escape(str(item.get("reward", "Not disclosed"))) + "</td><td>" + html_escape(str(item.get("budget", "Not disclosed"))) + "</td><td>" + html_escape(_activity(item)) + "</td><td><a class='btn sm' href='" + html_escape(str(item.get("link", "https://clipping.net/c/discover")), quote=True) + "' target='_blank' rel='noopener'>View</a></td></tr>")
     opportunity_table = "".join(opportunity_rows) or "<tr><td colspan='6' class='muted'>No public campaigns could be read yet.</td></tr>"
     error = "<p class='err'>" + html_escape(str(status.get("last_error") or "")) + "</p>" if status.get("last_error") else ""
+    notice_text = request.session.pop("flash", None)
+    notice = ("<p role='status' style='background:#16301f;border:1px solid #2f6b43;color:#cdf3d8;padding:12px 14px;border-radius:10px'>"
+              + html_escape(str(notice_text)) + "</p>") if notice_text else ""
     body = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CLIPPING.NET Campaign Monitor</title><style>
     body{{font:15px/1.5 system-ui;background:#10141b;color:#e6e9ef;max-width:1100px;margin:32px auto;padding:18px}}.panel{{background:#171c25;border:1px solid #2a3241;border-radius:12px;padding:20px;margin:16px 0}}input,button{{padding:11px;border-radius:8px;border:1px solid #354052;background:#111722;color:#eee}}button{{background:#5865f2;cursor:pointer;font-weight:700}}a{{color:#9fb2ff}}table{{width:100%;border-collapse:collapse}}td,th{{padding:10px;border-bottom:1px solid #2a3241;text-align:left}}.muted{{color:#a0a9b8}}.btn{{padding:5px 10px;border:1px solid #354052;border-radius:7px;text-decoration:none}}.err{{color:#ff8b8b}}@media(max-width:700px){{body{{margin:12px;padding:10px}}.scroll{{overflow-x:auto}}table{{min-width:700px}}}}</style></head><body>
-    <p><a href="/dashboard">← Dashboard</a></p><h1>CLIPPING.NET Campaign Monitor</h1><p class="muted">Campaign hunter. Reads the public discover page once every {clipping_monitor.POLL_SECONDS // 60} minutes (one request per check) and posts new campaigns to Discord.</p>
+    <p><a href="/dashboard">← Dashboard</a></p><h1>CLIPPING.NET Campaign Monitor</h1>{notice}<p class="muted">Campaign hunter. Reads the public discover page once every {clipping_monitor.POLL_SECONDS // 60} minutes (one request per check) and posts new campaigns to Discord.</p>
     <section class="panel"><h2>Monitor diagnostics</h2><p>Task: <b>{'Running' if status.get('running') else 'Starting'}</b> · Public campaigns found: <b>{int(status.get('campaign_count',0))}</b> · Alerts sent this process: <b>{int(status.get('sent_count',0))}</b></p>
     <p>Last check: {html_escape(_when(status.get('last_poll')))}<br>Last successful check: {html_escape(_when(status.get('last_success')))}<br>Next check: {html_escape(_when(status.get('next_poll')))}<br>Source: <a href="{html_escape(str(status.get('source') or ''), quote=True)}" target="_blank" rel="noopener">{html_escape(str(status.get('source') or ''))}</a></p>{error}
     <form method="post" action="/clipping-alerts/save"><input type="hidden" name="csrf" value="{html_escape(csrf)}"><label>Discord alert channel ID (paste copied ID)&nbsp; <input name="channel_id" inputmode="numeric" pattern="[0-9]{{15,20}}" value="{html_escape(str(channel))}" placeholder="Paste channel ID from Discord" required></label> <button>Save channel</button></form>
@@ -6402,16 +6435,18 @@ async def lifespan(app):
     # RUN_DISCORD_BOT=false when the bot is hosted by the separate worker.
     run_discord_bot = os.getenv("RUN_DISCORD_BOT", "true").strip().lower() not in ("0", "false", "no", "off")
     task = None
-    whop_task = asyncio.create_task(_whop_campaign_monitor()) if run_discord_bot and discord_bot.TOKEN else None
-    clipping_task = asyncio.create_task(clipping_monitor.monitor(db, discord_bot.bot)) if run_discord_bot and discord_bot.TOKEN else None
-    rules_task = asyncio.create_task(_whop_rules_auto_poster()) if run_discord_bot and discord_bot.TOKEN else None
-    if run_discord_bot and discord_bot.TOKEN:
-        task = asyncio.create_task(discord_bot.start_with_backoff(discord_bot.TOKEN))
+    # The bot token can come from the dashboard Overview (saved in the database) or DISCORD_TOKEN.
+    # Start the supervisor even with no token: it waits until one is saved on the dashboard.
+    whop_task = asyncio.create_task(_whop_campaign_monitor()) if run_discord_bot else None
+    clipping_task = asyncio.create_task(clipping_monitor.monitor(db, discord_bot.bot)) if run_discord_bot else None
+    rules_task = asyncio.create_task(_whop_rules_auto_poster()) if run_discord_bot else None
+    if run_discord_bot:
+        task = asyncio.create_task(discord_bot.start_with_backoff())
         task.add_done_callback(lambda t: t.cancelled() or (t.exception() and log.error("Bot stopped: %r", t.exception())))
-    elif not run_discord_bot:
-        log.info("Discord bot startup is disabled in this web process; use bot_worker.py for the bot.")
+        if not (await run(discord_bot.current_token))[0]:
+            log.error("No Discord bot token yet. Paste it on the dashboard Overview; the bot connects as soon as it's saved.")
     else:
-        log.error("DISCORD_TOKEN is not set. The dashboard works but the bot is offline.")
+        log.info("Discord bot startup is disabled in this web process; use bot_worker.py for the bot.")
     yield
     if rules_task is not None:
         rules_task.cancel()
@@ -6439,6 +6474,7 @@ app = Starlette(
     routes=[
         Route("/", index),
         Route("/dashboard", index),
+        Route("/bot-token/save", bot_token_save, methods=["POST"]),
         Route("/bot-config", bot_config_page),
         Route("/bot-config/save", bot_config_save, methods=["POST"]),
         Route("/whop-campaigns", whop_campaigns_page),

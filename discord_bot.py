@@ -21,6 +21,35 @@ load_dotenv()
 log = logging.getLogger("imagebot")
 
 TOKEN = os.getenv("DISCORD_TOKEN", "")
+TOKEN_SETTING = "discord_bot_token"  # saved from the dashboard Overview; used before DISCORD_TOKEN
+TOKEN_STATE = {"source": "none", "rejected": False}
+_TOKEN_WAKE = asyncio.Event()
+_RESTART = {"requested": False}
+
+
+def current_token() -> tuple:
+    """(token, source). A token saved on the dashboard wins over the DISCORD_TOKEN env var."""
+    try:
+        saved = str(db.get_setting(TOKEN_SETTING, "") or "").strip()
+    except Exception:
+        saved = ""
+    if saved:
+        return saved, "dashboard"
+    if TOKEN:
+        return TOKEN, "render"
+    return "", "none"
+
+
+async def request_token_reconnect() -> None:
+    """The dashboard saved or removed a token: drop the current connection and reconnect with it."""
+    TOKEN_STATE["rejected"] = False
+    _RESTART["requested"] = True
+    _TOKEN_WAKE.set()
+    if not bot.is_closed():
+        try:
+            await bot.close()
+        except Exception:
+            log.exception("Closing the Discord client for a token change failed")
 OWNER_IDS = {
     int(x) for x in os.getenv("OWNER_IDS", "").split(",")
     if x.strip().isdigit()
@@ -778,17 +807,51 @@ async def _wait_scheduler():
 
 
 # ---------- start-up with rate-limit protection ----------
-async def start_with_backoff(token: str):
-    """Supervise the Discord client: use discord.py's canonical start/login path
-    and retry transient gateway/session/network failures instead of exiting offline."""
+async def _prepare_retry() -> None:
+    try:
+        await bot.http.close()  # every login opens a fresh HTTP session; close the old one
+    except Exception:
+        log.debug("Closing stale Discord HTTP session raised", exc_info=True)
+    if bot.is_closed():
+        bot.clear()  # discord.py's supported way to re-open a closed client
+
+
+async def _sleep_or_token_change(seconds: float) -> bool:
+    """Wait, but wake early when the dashboard saves a new token. True if woken by a token change."""
+    try:
+        await asyncio.wait_for(_TOKEN_WAKE.wait(), timeout=seconds)
+    except asyncio.TimeoutError:
+        return False
+    _TOKEN_WAKE.clear()
+    return True
+
+
+async def start_with_backoff(token: str = ""):
+    """Keep the bot connected. Retries any connection failure with backoff (30s doubling to 30 min),
+    resets the backoff after a long good connection, waits for a new token if Discord rejects one,
+    and reconnects immediately when a new token is saved on the dashboard. Never exits on its own
+    unless the client is shut down."""
     delay = 30
     while True:
+        tok, source = await asyncio.to_thread(current_token)
+        if not tok and token:
+            tok, source = token, "render"
+        TOKEN_STATE["source"] = source
+        if not tok:
+            log.error("No Discord bot token yet. Paste one on the dashboard Overview (or set DISCORD_TOKEN).")
+            await _sleep_or_token_change(3600)
+            _RESTART["requested"] = False
+            continue
+        if bot.is_closed():
+            bot.clear()  # a token save may have closed the client while we were waiting
+        attempt_started = time.monotonic()
         try:
-            await bot.start(token, reconnect=True)
-            if bot.is_closed():
-                log.info("Discord client was explicitly closed; supervisor exiting.")
+            await bot.start(tok, reconnect=True)
+            if bot.is_closed() and not _RESTART["requested"]:
+                log.info("Discord client was closed; supervisor exiting.")
                 return
-            log.warning("Discord start() returned while client is not closed; reconnecting.")
+        except asyncio.CancelledError:
+            raise
         except discord.PrivilegedIntentsRequired:
             intents = bot._connection._intents
             if intents.message_content:
@@ -800,25 +863,31 @@ async def start_with_backoff(token: str):
                 log.error("Server Members Intent disabled in Developer Portal; retrying without it.")
                 intents.members = False
             else:
-                raise
+                log.error("Discord refused the requested gateway intents; retrying in %ss", delay)
         except discord.LoginFailure:
-            log.exception("Discord rejected the bot token/login. Check DISCORD_TOKEN; will not loop on invalid credentials.")
-            raise
+            TOKEN_STATE["rejected"] = True
+            log.error("Discord rejected the bot token (from %s). Waiting for a new token on the dashboard.", source)
+            await _prepare_retry()
+            await _sleep_or_token_change(3600)
+            _RESTART["requested"] = False
+            delay = 30
+            continue
         except discord.HTTPException as exc:
-            if exc.status not in (429, 500, 502, 503, 504):
-                log.exception("Non-retryable Discord HTTP failure (status %s).", exc.status)
-                raise
             log.warning("Discord HTTP %s during startup/reconnect; retrying in %ss", exc.status, delay)
-        except (RuntimeError, aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
-            if isinstance(exc, RuntimeError) and "session is closed" not in str(exc).lower():
-                raise
-            log.warning("Discord connection/session failure (%s: %s); retrying in %ss",
+        except Exception as exc:
+            log.warning("Discord connection failure (%s: %s); retrying in %ss",
                         type(exc).__name__, str(exc)[:180], delay)
-        # discord.py HTTPClient.close() resets its owned session to None;
-        # the next Client.start() -> login() creates a fresh session.
-        try:
-            await bot.http.close()
-        except Exception:
-            log.debug("Closing stale Discord HTTP session raised", exc_info=True)
-        await asyncio.sleep(delay)
+        await _prepare_retry()
+        if _RESTART["requested"]:
+            _RESTART["requested"] = False
+            _TOKEN_WAKE.clear()
+            delay = 30
+            log.info("Reconnecting to Discord with the newly saved token.")
+            continue
+        if time.monotonic() - attempt_started > 300:
+            delay = 30  # we were connected for a while, so start the backoff over
+        if await _sleep_or_token_change(delay):
+            _RESTART["requested"] = False
+            delay = 30
+            continue
         delay = min(delay * 2, 1800)
