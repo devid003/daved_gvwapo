@@ -53,36 +53,58 @@ def _new_code() -> str:
     return "".join(secrets.choice(_CODE_ALPHABET) for _ in range(6))
 
 
-def _store_code(gid: int, uid: int, code: str) -> None:
-    db.set_setting(_pend_key(gid, uid), f"{code}|{int(time.time()) + CODE_TTL}")
+def _store_code(gid: int, uid: int, code: str, admin_unlimited: bool = False) -> None:
+    db.set_setting(_pend_key(gid, uid), f"{code}|{int(time.time()) + CODE_TTL}|{1 if admin_unlimited else 0}")
 
 
 def create_reset_code_sync(gid: int, uid: int) -> str:
-    """Make a one-time reset code bound to this exact Discord user (called from the dashboard)."""
+    """Member-flow reset code; subject to member cooldown when redeemed."""
     code = _new_code()
-    _store_code(gid, uid, code)
+    _store_code(gid, uid, code, admin_unlimited=False)
     return code
 
 
-def _check_code(gid: int, uid: int, typed: str) -> bool:
-    """True if the typed code matches the DM'd one and hasn't expired. Consumes it on success."""
+def create_admin_reset_code_sync(gid: int, uid: int) -> str:
+    """Owner dashboard-issued one-time code that authorizes a cooldown-free reset."""
+    code = _new_code()
+    _store_code(gid, uid, code, admin_unlimited=True)
+    return code
+
+
+def _check_code(gid: int, uid: int, typed: str) -> tuple[bool, bool]:
+    """Validate and consume a one-time code; return (valid, admin_unlimited)."""
     raw = db.get_setting(_pend_key(gid, uid), "")
-    if "|" not in raw:
-        return False
-    stored, _, exp = raw.partition("|")
+    parts = raw.split("|")
+    if len(parts) < 2:
+        return False, False
+    stored, exp = parts[0], parts[1]
+    admin_unlimited = len(parts) >= 3 and parts[2] == "1"
     if not exp.isdigit() or time.time() > int(exp):
         db.set_setting(_pend_key(gid, uid), "")
-        return False
+        return False, False
     ok = secrets.compare_digest(stored.upper(), (typed or "").strip().upper())
     if ok:
         db.set_setting(_pend_key(gid, uid), "")
-    return ok
+    return ok, admin_unlimited
 
 
 def _cooldown_message(seconds: int) -> str:
     total_minutes = max(0, (int(seconds) + 59) // 60)
     hours, minutes = divmod(total_minutes, 60)
     return f"Reset blocked. You can reset this device again in {hours}h {minutes}m. The reset interval is 17 hours."
+
+
+def _reset_device_admin_sync(uid: int, name: str = "") -> tuple:
+    """Owner-issued admin code: clear lock and cooldown, log the override."""
+    username = db.resolve_web_user_for_discord(uid, name)
+    if not username:
+        return False, "no_account"
+    db.admin_device_reset(username)
+    db.mark_device_requests_done(uid)
+    db.add_device_log("discord", "", "", "device_reset",
+        f"STATUS: DONE | ADMIN CODE USED | Cooldown bypassed for {username} (Discord {name or uid}, ID {uid})",
+        "device-reset", "Admin-issued unlimited code", "")
+    return True, username
 
 
 def _reset_device_sync(uid: int, name: str = "", reason: str = "") -> tuple:
@@ -138,16 +160,19 @@ class _CodeModal(discord.ui.Modal):
         if not username:
             await interaction.followup.send("No website account is linked to your Discord ID.", ephemeral=True)
             return
-        remaining = await run(db.device_reset_cooldown_seconds, username, 17)
-        if remaining:
-            await interaction.followup.send(_cooldown_message(remaining), ephemeral=True)
-            return
-        ok = await run(_check_code, interaction.guild_id, interaction.user.id, str(self.code.value))
+        ok, admin_unlimited = await run(_check_code, interaction.guild_id, interaction.user.id, str(self.code.value))
         if not ok:
             await interaction.followup.send(
                 "That code is wrong or expired. Ask the admin to send you a new one.", ephemeral=True)
             return
-        done, info = await run(_reset_device_sync, interaction.user.id, str(interaction.user), "")
+        remaining = 0 if admin_unlimited else await run(db.device_reset_cooldown_seconds, username, 17)
+        if remaining:
+            await interaction.followup.send(_cooldown_message(remaining), ephemeral=True)
+            return
+        if admin_unlimited:
+            done, info = await run(_reset_device_admin_sync, interaction.user.id, str(interaction.user))
+        else:
+            done, info = await run(_reset_device_sync, interaction.user.id, str(interaction.user), "")
         if done:
             await interaction.followup.send(
                 "Done! Your device lock was reset. This request is marked DONE and your code is USED. "
