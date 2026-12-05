@@ -6095,7 +6095,9 @@ async def _whop_campaign_monitor():
             _WHOP_MONITOR_STATUS.update(channel_state=channel_state)
             # Send a one-time current-campaign snapshot after startup, even when
             # every item is already in delivery history. This satisfies "report now".
-            if time.time() - last_active_report >= report_interval:
+            # Only post reports once the bot is logged in. While Discord has the host IP
+            # blocked (429), every extra API call can extend the block.
+            if discord_bot.bot.is_ready() and time.time() - last_active_report >= report_interval:
                 # Active redeemed-ID roster is independently refreshed to its own configured
                 # Redeemed IDs report channel; it must not depend on campaign channel setup.
                 roster = []

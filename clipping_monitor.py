@@ -41,8 +41,9 @@ _PLATFORMS = (("TikTok", r"tik\s*tok"), ("Instagram", r"instagram|\breels?\b"),
 
 
 class RateLimited(Exception):
-    def __init__(self, retry_after: int):
-        super().__init__(f"CLIPPING.NET answered 429 Too Many Requests (asked to wait {retry_after}s)")
+    def __init__(self, retry_after: int, site_asked: bool = False):
+        why = "the site asked us to wait" if site_asked else "the site is blocking this server; no wait time given"
+        super().__init__(f"CLIPPING.NET answered 429 Too Many Requests ({why})")
         self.retry_after = retry_after
 
 
@@ -187,7 +188,7 @@ def _fetch(url: str) -> tuple[str, str]:
                 retry = int(exc.headers.get("Retry-After", "") or 0)
             except (TypeError, ValueError):
                 retry = 0
-            raise RateLimited(max(POLL_SECONDS, min(MAX_BACKOFF, retry or 1800))) from exc
+            raise RateLimited(max(POLL_SECONDS, min(MAX_BACKOFF, retry or 1800)), site_asked=bool(retry)) from exc
         raise
 
 
