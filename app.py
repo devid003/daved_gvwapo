@@ -483,7 +483,6 @@ async def whop_campaigns_page(request):
         log.exception("Could not build the no-ID kick list")
     return templates.TemplateResponse(request=request, name="whop.html", context={
         "kick_servers": kick_servers,
-        "vyro_source": await run(db.get_setting, vyro_relay.SOURCE_KEY, ""),
         "vyro_dest": await run(db.get_setting, vyro_relay.DEST_KEY, ""),
         "vyro_history": [dict(h, when=dt.datetime.fromtimestamp(float(h.get("relayed_at") or 0), tz=TZ).strftime("%b %d · %I:%M %p"))
                          for h in vyro_relay._load(vyro_relay.HISTORY_KEY, [])[:10]],
