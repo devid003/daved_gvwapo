@@ -6334,6 +6334,15 @@ async def clipping_campaign_import(request):
         if not isinstance(snapshot, list): snapshot = []
     except Exception:
         snapshot = []
+    manual_raw = await run(db.get_setting, "clipping_manual_campaigns", "[]")
+    try:
+        manual = json.loads(manual_raw or "[]")
+        if not isinstance(manual, list): manual = []
+    except Exception:
+        manual = []
+    manual = [x for x in manual if str(x.get("id")) != url]
+    manual.insert(0, item)
+    await run(db.set_setting, "clipping_manual_campaigns", json.dumps(manual[:100], ensure_ascii=False))
     snapshot = [x for x in snapshot if str(x.get("id")) != url]
     snapshot.insert(0, item)
     await run(db.set_setting, "clipping_campaign_snapshot", json.dumps(snapshot[:100], ensure_ascii=False))
