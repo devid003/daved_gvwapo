@@ -560,7 +560,7 @@ def pub_drop(name: str) -> None:
 
 def public_base(request) -> str:
     """The site's public https address (Render sets RENDER_EXTERNAL_URL)."""
-    env = (os.getenv("PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL") or "https://daved-gvwapo.wasmer.app").strip().rstrip("/")
+    env = (os.getenv("PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
     if env:
         return env
     host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()

@@ -298,10 +298,7 @@ def redeem_access_code_sync(code: str, uid: int, name: str, guild_id: int):
 
 
 # ------------------------- device check (web link) -------------------------
-# The site members open from Discord links. Render sets RENDER_EXTERNAL_URL itself; elsewhere
-# (Wasmer) fall back to the Wasmer domain unless PUBLIC_URL says otherwise.
-PUBLIC_URL = (os.getenv("PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL")
-              or "https://daved-gvwapo.wasmer.app").strip().rstrip("/")
+PUBLIC_URL = (os.getenv("PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
 _TOKEN_TRIES: dict[str, int] = {}
 
 _UA_OS = [("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Windows", "Windows"),

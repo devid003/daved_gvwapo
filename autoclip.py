@@ -23,7 +23,7 @@ ALLOWED = {".mp4", ".mov", ".m4v", ".mkv", ".webm"}
 
 def _find_ffmpeg() -> str:
     """The bundled ffmpeg (imageio-ffmpeg) when installed, otherwise the host's own ffmpeg.
-    Hosts like Wasmer can't install imageio-ffmpeg but provide ffmpeg themselves."""
+    Falls back to a system ffmpeg when imageio-ffmpeg is not installed."""
     try:
         import imageio_ffmpeg
         return imageio_ffmpeg.get_ffmpeg_exe()

@@ -1,6 +1,5 @@
 
 """Discord bot: only works in servers and for members approved in the dashboard."""
-import ssl_certs  # noqa: F401  (must be first: CA certificates for Wasmer)
 import asyncio
 import json
 from datetime import datetime
@@ -13,7 +12,6 @@ import time
 import urllib.parse
 
 import aiohttp
-import audioop_fallback  # noqa: F401  (must come before discord on Python 3.13 / Wasmer)
 import discord
 from discord import app_commands
 from discord.ext import tasks
@@ -51,7 +49,7 @@ LOGIN_BLOCK_KEY = "discord_login_block"  # {"until": unix time, "delay": seconds
 
 
 # Discord blocks by IP address, so a block hit on Render says nothing about another
-# host (e.g. Wasmer) sharing the same database. Each host only obeys its own blocks.
+# host sharing the same database. Each host only obeys its own blocks.
 HOST_NAME = "render" if os.getenv("RENDER") else "other"
 
 

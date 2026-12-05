@@ -1,5 +1,4 @@
 """Admin dashboard + Discord bot in ONE process (so one Render service runs both)."""
-import ssl_certs  # noqa: F401  (must be first: CA certificates for Wasmer)
 import asyncio
 import csv
 import datetime as dt
@@ -9,7 +8,6 @@ import logging
 import os
 import re
 import json
-import audioop_fallback  # noqa: F401  (must come before discord on Python 3.13 / Wasmer)
 import discord
 from html import escape as html_escape
 import secrets
@@ -155,7 +153,7 @@ _REMOTE_CACHE = {"at": 0.0, "data": None}
 
 def _remote_bot():
     """The bot's heartbeat from the shared database, when the bot runs in ANOTHER process
-    (e.g. the bot on Render or the bot worker while this website runs on Wasmer).
+    (e.g. the bot on Render or the bot worker while this website runs elsewhere).
     Returns the heartbeat dict if it is fresh (< 90 s), else None. Cached for 10 s."""
     now = time.time()
     if now - _REMOTE_CACHE["at"] > 10:
@@ -3949,10 +3947,8 @@ async def _device_gate(request, username: str, mode: str) -> tuple:
     tok, new = request.cookies.get(_DEV_COOKIE, ""), None
     if not (20 <= len(tok) <= 100):
         tok = new = secrets.token_urlsafe(32)
-    # One-time move of locks made on the old Render address (cookies don't cross domains).
-    on_new_domain = "onrender.com" not in (request.url.hostname or "")
     st = await run(db.device_check, username, u.id, hashlib.sha256(tok.encode()).hexdigest(),
-                   _device_label(request), mode, u.created_at, on_new_domain)
+                   _device_label(request), mode, u.created_at)
     return st, new
 
 
