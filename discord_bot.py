@@ -18,6 +18,14 @@ from discord import app_commands
 from discord.ext import tasks
 from dotenv import load_dotenv
 
+try:  # Some hosts (Wasmer) ship Python without a CA bundle, so TLS to Discord can't verify.
+    import ssl as _ssl
+    if not os.getenv("SSL_CERT_FILE") and not (_ssl.get_default_verify_paths().cafile or "").strip():
+        import certifi
+        os.environ["SSL_CERT_FILE"] = certifi.where()
+except Exception:
+    pass
+
 import db
 
 load_dotenv()
@@ -43,6 +51,8 @@ def current_token() -> tuple:
     return "", "none"
 
 
+CONN_STATE = {"last_error": ""}  # shown on the dashboard while offline
+LOGIN_TIMEOUT = 120  # seconds to wait for Discord to finish logging in before trying again
 LOGIN_BLOCK_KEY = "discord_login_block"  # {"until": unix time, "delay": seconds}; survives redeploys
 
 
@@ -85,6 +95,9 @@ def connection_reason() -> str:
         except Exception:
             when = f"in {int((until - time.time()) // 60)} min"
         return f"Discord is blocking this server · next try {when}"
+    err = CONN_STATE.get("last_error")
+    if err:
+        return f"Last try failed: {err} · retrying"
     return "Connecting to Discord…"
 
 
@@ -911,6 +924,27 @@ async def _sleep_or_token_change(seconds: float) -> bool:
     return True
 
 
+async def _start_with_watchdog(tok: str) -> None:
+    """bot.start(), but give up if Discord hasn't finished the login within LOGIN_TIMEOUT.
+    Without this a connection that hangs (no error, no answer) stays "Connecting" forever."""
+    start = asyncio.ensure_future(bot.start(tok, reconnect=True))
+    deadline = time.monotonic() + LOGIN_TIMEOUT
+    while not start.done() and not bot.is_ready():
+        if time.monotonic() > deadline:
+            log.warning("Discord didn't finish logging in within %ss; restarting the connection.", LOGIN_TIMEOUT)
+            start.cancel()
+            try:
+                await asyncio.wait_for(bot.close(), 15)
+            except BaseException:
+                pass
+            raise TimeoutError(f"Discord didn't answer within {LOGIN_TIMEOUT}s "
+                               "(this host may not allow the bot's live connection)")
+        await asyncio.sleep(1)
+    if bot.is_ready():
+        CONN_STATE["last_error"] = ""
+    await start  # runs for as long as the bot stays connected; re-raises its errors
+
+
 async def start_with_backoff(token: str = ""):
     """Keep the bot connected. Retries any connection failure with backoff (30s doubling to 30 min),
     resets the backoff after a long good connection, waits for a new token if Discord rejects one,
@@ -942,7 +976,7 @@ async def start_with_backoff(token: str = ""):
             bot.clear()  # a token save may have closed the client while we were waiting
         attempt_started = time.monotonic()
         try:
-            await bot.start(tok, reconnect=True)
+            await _start_with_watchdog(tok)
             if bot.is_closed() and not _RESTART["requested"]:
                 log.info("Discord client was closed; supervisor exiting.")
                 return
@@ -998,6 +1032,7 @@ async def start_with_backoff(token: str = ""):
                 log.warning("Discord HTTP %s during startup/reconnect; retrying in %ss", exc.status, retry_delay)
             delay = retry_delay
         except Exception as exc:
+            CONN_STATE["last_error"] = f"{type(exc).__name__}: {str(exc)[:120]}".rstrip(": ")
             log.warning("Discord connection failure (%s: %s); retrying in %ss",
                         type(exc).__name__, str(exc)[:180], delay)
         await _prepare_retry()

@@ -18,6 +18,7 @@ dependencies = [
   "sqlalchemy>=2.0",
   "psycopg[binary]>=3.1",
   "tzdata",
+  "certifi",
   "pillow>=10.1",
   "PyNaCl>=1.5",
   "yt-dlp>=2024.8.6",
