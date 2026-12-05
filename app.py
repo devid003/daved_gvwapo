@@ -5142,7 +5142,7 @@ async def device_reset_now(request):
     # Admin resets from the dashboard are unlimited: no 17-hour cooldown here.
     # (Members who redeem a reset code themselves in Discord still wait 17 hours.)
     reason = req.reason if req and req.reason else "Admin-initiated reset without a member request"
-    await run(db.device_reset, username)
+    await run(db.admin_device_reset, username)
     await run(db.mark_device_requests_done, uid)
     await run(db.add_device_log, "web", "", "", "device_reset",
               f"STATUS: DONE | CODE: NOT REQUIRED (admin reset) | Admin reset device lock for {username} "
