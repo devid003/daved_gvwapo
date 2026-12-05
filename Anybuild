@@ -10,7 +10,7 @@ config = python_config(
     uv_version = "0.8.15",
 )
 
-build = python_build(config)
+build = python_build(config, serving = False)
 
 python_serve(
     config,
