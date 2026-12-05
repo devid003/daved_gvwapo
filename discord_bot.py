@@ -807,15 +807,27 @@ async def start_with_backoff(token: str):
         except RuntimeError as e:
             if "session is closed" not in str(e).lower():
                 raise
-            log.exception("Discord HTTP session closed unexpectedly; rebuilding the HTTP client and retrying.")
+            # discord.py's HTTPClient.close() clears its internal session;
+            # login() then creates a fresh aiohttp session. Do NOT replace
+            # bot.http manually: that bypasses Client-owned HTTP state and
+            # can leave the gateway/client using mismatched resources.
+            log.exception("Discord HTTP session closed; reopening the existing HTTP client and reconnecting.")
             try:
                 await bot.http.close()
             except Exception:
-                pass
-            bot.http = discord.http.HTTPClient(bot.loop)
+                log.debug("HTTP session close during recovery raised", exc_info=True)
             await asyncio.sleep(delay)
             delay = min(delay * 2, 1800)
-            await bot.login(token)
+            while True:
+                try:
+                    await bot.login(token)
+                    break
+                except discord.HTTPException as login_error:
+                    if login_error.status != 429:
+                        raise
+                    log.warning("Discord login recovery was rate-limited; retrying in %ss", delay)
+                    await asyncio.sleep(delay)
+                    delay = min(delay * 2, 1800)
             continue
         except discord.PrivilegedIntentsRequired:
             ic = bot._connection._intents
