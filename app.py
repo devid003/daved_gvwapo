@@ -100,7 +100,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
                      "/device-resets", "/device-resets/save", "/device-resets/panel", "/device-resets/panel/remove",
                      "/device-resets/link-account",
                      "/device-resets/reset", "/device-resets/send-code", "/device-resets/delete",
-                     "/image/toggle", "/maintenance/toggle", "/whop-alerts/save", "/redeem-kick/run", "/redeem-kick/cancel", "/uploads", "/antinuke",
+                     "/image/toggle", "/maintenance/toggle", "/whop-alerts/save", "/clipping-campaigns", "/clipping-alerts/save", "/redeem-kick/run", "/redeem-kick/cancel", "/uploads", "/antinuke",
                      "/antinuke/save", "/links", "/links/save", "/links/invites",
                      "/unsent", "/unsent/save", "/unsent/channel", "/status",
                      "/status/save", "/status/channel", "/status.json", "/ip-locator",
