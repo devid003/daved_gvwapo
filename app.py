@@ -31,6 +31,7 @@ logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("panel")
 
 import db  # noqa: E402
+import clipping_monitor  # noqa: E402 (public CLIPPING.NET campaign watcher)
 import discord_bot  # noqa: E402
 import upload_reports  # noqa: E402  (adds upload-time reports + commands to the bot)
 import security  # noqa: E402  (join gate: new members need approval)
@@ -6239,6 +6240,53 @@ def _env_server_ids() -> set[int]:
     return {int(x) for x in (p.strip() for p in raw.split(",")) if x.isdigit() and 15 <= len(x) <= 20}
 
 
+async def clipping_campaigns_page(request):
+    if not authed(request):
+        return redirect("/login")
+    history_raw = await run(db.get_setting, "clipping_campaign_history", "[]")
+    try:
+        history = json.loads(history_raw or "[]")
+        if not isinstance(history, list): history = []
+    except Exception:
+        history = []
+    status = clipping_monitor.STATUS
+    channel = await run(db.get_setting, "clipping_alert_channel_id", "")
+    csrf = csrf_token(request)
+    rows = []
+    for item in history[:100]:
+        rows.append("<tr><td>" + html_escape(str(item.get("detected", "—"))) + "</td><td><b>" +
+            html_escape(str(item.get("title", "Campaign"))) + "</b></td><td>" +
+            html_escape(str(item.get("brand", "Not disclosed"))) + "</td><td>" +
+            html_escape(str(item.get("reward", "Not disclosed"))) + "</td><td>" +
+            html_escape(str(item.get("budget", "Not disclosed"))) + "</td><td><a class='btn sm' href='" +
+            html_escape(str(item.get("link", "https://clipping.net/c/discover")), quote=True) +
+            "' target='_blank' rel='noopener'>View</a></td></tr>")
+    table = "".join(rows) or "<tr><td colspan='6' class='muted'>No newly detected campaigns sent yet.</td></tr>"
+    error = "<p class='err'>" + html_escape(str(status.get("last_error") or "")) + "</p>" if status.get("last_error") else ""
+    body = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CLIPPING.NET Campaign Monitor</title><style>
+    body{{font:15px/1.5 system-ui;background:#10141b;color:#e6e9ef;max-width:1100px;margin:32px auto;padding:18px}}.panel{{background:#171c25;border:1px solid #2a3241;border-radius:12px;padding:20px;margin:16px 0}}input,button{{padding:11px;border-radius:8px;border:1px solid #354052;background:#111722;color:#eee}}button{{background:#5865f2;cursor:pointer;font-weight:700}}a{{color:#9fb2ff}}table{{width:100%;border-collapse:collapse}}td,th{{padding:10px;border-bottom:1px solid #2a3241;text-align:left}}.muted{{color:#a0a9b8}}.btn{{padding:5px 10px;border:1px solid #354052;border-radius:7px;text-decoration:none}}.err{{color:#ff8b8b}}@media(max-width:700px){{body{{margin:12px;padding:10px}}.scroll{{overflow-x:auto}}table{{min-width:700px}}}}</style></head><body>
+    <p><a href="/">← Dashboard</a></p><h1>CLIPPING.NET Campaign Monitor</h1><p class="muted">Public signed-out campaign discovery. Poll interval: {max(180, int(os.getenv("CLIPPING_POLL_SECONDS","300")))} seconds.</p>
+    <section class="panel"><h2>Monitor diagnostics</h2><p>Task: <b>{'Running' if status.get('running') else 'Starting'}</b> · Public campaigns found: <b>{int(status.get('campaign_count',0))}</b> · Alerts sent this process: <b>{int(status.get('sent_count',0))}</b></p>
+    <p>Last poll: {html_escape(str(status.get('last_poll') or 'Never'))}<br>Last successful fetch: {html_escape(str(status.get('last_success') or 'Never'))}</p>{error}
+    <form method="post" action="/clipping-alerts/save"><input type="hidden" name="csrf" value="{html_escape(csrf)}"><label>Discord alert channel ID&nbsp; <input name="channel_id" inputmode="numeric" pattern="[0-9]{{15,20}}" value="{html_escape(str(channel))}" required></label> <button>Save channel</button></form>
+    <p class="muted">The initial successful scan establishes a baseline to avoid dumping every old listing into Discord. Only newly appearing public campaign URLs are alerted after that.</p></section>
+    <section class="panel"><h2>Detected campaign history</h2><div class="scroll"><table><thead><tr><th>Detected</th><th>Campaign</th><th>Brand</th><th>Reward</th><th>Budget remaining</th><th></th></tr></thead><tbody>{table}</tbody></table></div></section></body></html>"""
+    return HTMLResponse(body)
+
+
+async def clipping_alerts_save(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    channel = str(form.get("channel_id", "")).strip()
+    if not (channel.isdigit() and 15 <= len(channel) <= 20):
+        flash(request, "Enter a valid CLIPPING.NET alert channel ID.")
+        return redirect("/clipping-campaigns")
+    await run(db.set_setting, "clipping_alert_channel_id", channel)
+    flash(request, "CLIPPING.NET alert channel saved.")
+    return redirect("/clipping-campaigns")
+
+
 @asynccontextmanager
 async def lifespan(app):
     log.info("Startup: initializing database schema...")
@@ -6259,6 +6307,7 @@ async def lifespan(app):
     run_discord_bot = os.getenv("RUN_DISCORD_BOT", "true").strip().lower() not in ("0", "false", "no", "off")
     task = None
     whop_task = asyncio.create_task(_whop_campaign_monitor()) if run_discord_bot and discord_bot.TOKEN else None
+    clipping_task = asyncio.create_task(clipping_monitor.monitor(db, discord_bot.bot)) if run_discord_bot and discord_bot.TOKEN else None
     rules_task = asyncio.create_task(_whop_rules_auto_poster()) if run_discord_bot and discord_bot.TOKEN else None
     if run_discord_bot and discord_bot.TOKEN:
         task = asyncio.create_task(discord_bot.start_with_backoff(discord_bot.TOKEN))
@@ -6271,6 +6320,10 @@ async def lifespan(app):
     if rules_task is not None:
         rules_task.cancel()
         try: await rules_task
+        except asyncio.CancelledError: pass
+    if clipping_task is not None:
+        clipping_task.cancel()
+        try: await clipping_task
         except asyncio.CancelledError: pass
     if whop_task is not None:
         whop_task.cancel()
@@ -6292,6 +6345,8 @@ app = Starlette(
         Route("/bot-config", bot_config_page),
         Route("/bot-config/save", bot_config_save, methods=["POST"]),
         Route("/whop-campaigns", whop_campaigns_page),
+        Route("/clipping-campaigns", clipping_campaigns_page),
+        Route("/clipping-alerts/save", clipping_alerts_save, methods=["POST"]),
         Route("/dashboard/whop-campaigns", whop_campaigns_page),
         Route("/login", login, methods=["GET", "POST"]),
         Route("/logout", logout, methods=["POST"]),
