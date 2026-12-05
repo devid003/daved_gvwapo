@@ -1291,8 +1291,15 @@ def view_stats() -> dict:
 
 
 # ---------- one device per member account ----------
+# Members' device cookies belong to the old Render address, so on the new domain every locked
+# account looks like a "new device". A lock made before this moment may move ONCE, on a password
+# login, to the browser used on the new domain. (11:30 PM, 5 Dec 2026, Manila time.)
+DEVICE_MOVE_CUTOFF = dt.datetime(2026, 12, 5, 15, 30)
+DEVICE_MOVED_KEY = "device_moved_users"
+
+
 def device_check(username: str, user_id: int, token_hash: str, label: str, mode: str,
-                 user_created=None) -> str:
+                 user_created=None, allow_move: bool = False) -> str:
     """mode 'login': link this device if the account has none.  mode 'watch': link only if never linked.
     Returns 'ok' (same device), 'bound' (just linked), 'other' (locked to another device), 'reset' (owner reset it)."""
     import hmac as _hmac
@@ -1316,6 +1323,21 @@ def device_check(username: str, user_id: int, token_hash: str, label: str, mode:
             if (now - d.last_seen).total_seconds() > 60:
                 d.last_seen = now
             return "ok"
+        if allow_move and mode == "login" and d.linked_at and d.linked_at < DEVICE_MOVE_CUTOFF:
+            import json as _json
+            row = s.get(Setting, DEVICE_MOVED_KEY)
+            try:
+                moved = _json.loads(row.value) if row and row.value else []
+            except Exception:
+                moved = []
+            if username not in moved:
+                moved.append(username)
+                if row is None:
+                    s.add(Setting(key=DEVICE_MOVED_KEY, value=_json.dumps(moved)))
+                else:
+                    row.value = _json.dumps(moved)
+                d.token_hash, d.label, d.linked_at, d.last_seen = token_hash, (label or "")[:80], now, now
+                return "bound"
         d.blocked = (d.blocked or 0) + 1
         d.blocked_label, d.blocked_at = (label or "")[:80], now
         return "other"

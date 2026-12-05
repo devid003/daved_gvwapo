@@ -3997,8 +3997,10 @@ async def _device_gate(request, username: str, mode: str) -> tuple:
     tok, new = request.cookies.get(_DEV_COOKIE, ""), None
     if not (20 <= len(tok) <= 100):
         tok = new = secrets.token_urlsafe(32)
+    # One-time move of locks made on the old Render address (cookies don't cross domains).
+    on_new_domain = "onrender.com" not in (request.url.hostname or "")
     st = await run(db.device_check, username, u.id, hashlib.sha256(tok.encode()).hexdigest(),
-                   _device_label(request), mode, u.created_at)
+                   _device_label(request), mode, u.created_at, on_new_domain)
     return st, new
 
 
