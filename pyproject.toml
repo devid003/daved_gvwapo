@@ -27,3 +27,7 @@ dependencies = [
 
 [tool.setuptools]
 py-modules = ["app", "discord_bot"]
+
+[tool.uv]
+# Install only the dependencies; the app runs from its source files, it isn't a package.
+package = false

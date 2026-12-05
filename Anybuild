@@ -1,5 +1,8 @@
 load("//anybuild/tools:python.bzl", "python_build", "python_config", "python_serve")
 
+# Standard Wasmer Python build: uv installs the dependencies from pyproject.toml,
+# then the whole repo is copied in. Leave Install/Build command empty in Wasmer's
+# app settings, or they replace this and run before the code is copied.
 config = python_config(
     schema = 1,
     commands = {
@@ -10,16 +13,6 @@ config = python_config(
     uv_version = "0.8.15",
 )
 
-build = python_build(config, serving = False)
+build = python_build(config)
 
-python_serve(
-    config,
-    build,
-    name = "syndicate-dashboard",
-    build_pre = [
-        copy("pyproject.toml"),
-        copy("README.md"),
-        copy("app.py"),
-        copy("discord_bot.py"),
-    ],
-)
+python_serve(config, build, name = "syndicate-dashboard")
