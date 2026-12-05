@@ -5201,9 +5201,6 @@ async def device_reset_send_code(request):
     uid = parse_id(form.get("discord_id")) or 0
     rid = parse_int(form.get("id"))
     req = await run(db.get_device_reset_request, rid) if rid else None
-    if req and req.status == "done":
-        flash(request, "This request is already DONE. Sending another reset code is disabled.")
-        return redirect(back)
     if not uid and rid:
         uid = req.discord_id if req else 0
     if not uid:
