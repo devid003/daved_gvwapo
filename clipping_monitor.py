@@ -250,7 +250,18 @@ async def check_once(db, bot) -> int:
         raise RuntimeError("The discover page loaded, but no campaign cards were found on it. "
                            "The site layout may have changed or it may be serving a bot-check page.")
     ranked = rank(campaigns)
-    await asyncio.to_thread(db.set_setting, "clipping_campaign_snapshot", json.dumps(ranked[:100], ensure_ascii=False))
+    # Preserve admin-imported opportunities beside the public discover feed.
+    try:
+        manual_raw = await asyncio.to_thread(db.get_setting, "clipping_manual_campaigns", "[]")
+        manual = json.loads(manual_raw or "[]")
+        if not isinstance(manual, list):
+            manual = []
+    except Exception:
+        manual = []
+    by_id = {str(item.get("id")): item for item in manual if isinstance(item, dict) and item.get("id")}
+    by_id.update({str(item.get("id")): item for item in ranked if item.get("id")})
+    combined = rank(list(by_id.values()))
+    await asyncio.to_thread(db.set_setting, "clipping_campaign_snapshot", json.dumps(combined[:100], ensure_ascii=False))
     STATUS.update(last_success=time.time(), campaign_count=len(campaigns), last_error="", rate_limited_until=None)
 
     known = set(await _load_json(db, "clipping_campaign_ids_v2", []))
