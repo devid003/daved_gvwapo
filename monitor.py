@@ -10,7 +10,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 TOKEN=os.getenv("RENDER_API_KEY","").strip()
 SERVICE=os.getenv("RENDER_SERVICE_ID","").strip()
-SITE=os.getenv("RENDER_SITE_URL","https://david-5522.onrender.com").rstrip("/")
+SITE=(os.getenv("SITE_URL") or os.getenv("RENDER_SITE_URL") or "https://daved-gvwapo.wasmer.app").rstrip("/")
 MONITOR_PASSWORD=os.getenv("MONITOR_PASSWORD","").strip()
 SECRET=os.getenv("MONITOR_SECRET_KEY","").strip() or os.urandom(32).hex()
 CHECKS=[("Website Login", "/login"),("Website Prompt", "/prompts"),("Website Watch", "/watch"),("Website Voiceover", "/voiceover"),("Website Health", "/health")]
@@ -40,13 +40,13 @@ async def fetch_metrics(session, endpoint):
 async def dashboard(request):
  if not request.session.get("ok"): return RedirectResponse("/login",303)
  results=[]
- timeout=aiohttp.ClientTimeout(total=12)
+ timeout=aiohttp.ClientTimeout(total=30)  # Wasmer can take a while to wake a sleeping app
  async with aiohttp.ClientSession(timeout=timeout) as s:
   async def check(label,path):
    try:
     async with s.get(SITE+path,allow_redirects=True) as r:
      return {"name":label,"status":"healthy" if r.status<500 else "down","code":r.status,"url":path}
-   except Exception as e: return {"name":label,"status":"down","code":0,"detail":str(e)[:160],"url":path}
+   except Exception as e: return {"name":label,"status":"down","code":"NETWORK","detail":(type(e).__name__+": "+str(e))[:160],"url":path}
   results=await asyncio.gather(*(check(n,p) for n,p in CHECKS))
   cpu=await fetch_metrics(s,"cpu")
   req=await fetch_metrics(s,"http-requests")
@@ -74,7 +74,7 @@ async def dashboard(request):
  </div><h2>Website components</h2>"""
  for x in results:
   good=x["status"]=="healthy"
-  body+=f'<div class=health><div><b>{x["name"]}</b><div class=muted>{x["url"]} · HTTP {x["code"]}</div></div><strong class={"green" if good else "red"}>{"● HEALTHY" if good else "● UNHEALTHY"}</strong></div>'
+  body+=f'<div class=health><div><b>{x["name"]}</b><div class=muted>{SITE}{x["url"]} · HTTP {x["code"]}{(" · "+x["detail"]) if x.get("detail") else ""}</div></div><strong class={"green" if good else "red"}>{"● HEALTHY" if good else "● UNHEALTHY"}</strong></div>'
  body+='<p class=muted>Checks are HTTP probes; 4xx/redirect after follow-up are treated as reachable (healthy), 5xx/network failure red. <a style="color:#9cc4ff" href="/logout">Logout</a></p><form method=get><button>Refresh checks</button></form>'
  return page(body)
 
