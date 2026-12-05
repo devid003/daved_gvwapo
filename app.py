@@ -6258,10 +6258,10 @@ async def clipping_campaigns_page(request):
     except Exception:
         opportunities = []
     def _budget_num(item):
-        m = re.search(r"\\$\\s*([\\d,]+(?:\\.\\d+)?)", str(item.get("budget", "")))
+        m = re.search(r"\$\s*([\d,]+(?:\.\d+)?)", str(item.get("budget", "")))
         return float(m.group(1).replace(",", "")) if m else -1
     def _rate_num(item):
-        m = re.search(r"\\$\\s*([\\d,]+(?:\\.\\d+)?)\\s*/\\s*1K", str(item.get("reward", "")), re.I)
+        m = re.search(r"\$\s*([\d,]+(?:\.\d+)?)\s*/\s*1K", str(item.get("reward", "")), re.I)
         return float(m.group(1).replace(",", "")) if m else -1
     opportunities.sort(key=lambda item: (_budget_num(item), _rate_num(item)), reverse=True)
     csrf = csrf_token(request)
