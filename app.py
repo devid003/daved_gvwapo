@@ -6257,13 +6257,23 @@ async def clipping_campaigns_page(request):
         if not isinstance(opportunities, list): opportunities = []
     except Exception:
         opportunities = []
-    def _budget_num(item):
-        m = re.search(r"\$\s*([\d,]+(?:\.\d+)?)", str(item.get("budget", "")))
-        return float(m.group(1).replace(",", "")) if m else -1
-    def _rate_num(item):
-        m = re.search(r"\$\s*([\d,]+(?:\.\d+)?)\s*/\s*1K", str(item.get("reward", "")), re.I)
-        return float(m.group(1).replace(",", "")) if m else -1
-    opportunities.sort(key=lambda item: (_budget_num(item), _rate_num(item)), reverse=True)
+    opportunities = clipping_monitor.rank(opportunities)
+
+    def _when(ts):
+        if not ts:
+            return "Never"
+        try:
+            return dt.datetime.fromtimestamp(float(ts), tz=TZ).strftime("%b %d, %Y · %I:%M %p")
+        except Exception:
+            return "—"
+
+    def _activity(item):
+        bits = []
+        if item.get("submissions"):
+            bits.append(f"{item['submissions']} submissions")
+        if item.get("age"):
+            bits.append(f"posted {item['age']} ago")
+        return " · ".join(bits) or "—"
     csrf = csrf_token(request)
     rows = []
     for item in history[:100]:
@@ -6277,18 +6287,18 @@ async def clipping_campaigns_page(request):
     table = "".join(rows) or "<tr><td colspan='6' class='muted'>No newly detected campaigns sent yet.</td></tr>"
     opportunity_rows = []
     for rank, item in enumerate(opportunities[:100], 1):
-        opportunity_rows.append("<tr><td>" + str(rank) + "</td><td><b>" + html_escape(str(item.get("title", "Campaign"))) + "</b><br><span class='muted'>" + html_escape(str(item.get("brand", "Brand not disclosed"))) + "</span></td><td>" + html_escape(str(item.get("reward", "Not disclosed"))) + "</td><td>" + html_escape(str(item.get("budget", "Not disclosed"))) + "</td><td>" + html_escape(str(item.get("platforms", "Not disclosed"))) + "</td><td><a class='btn sm' href='" + html_escape(str(item.get("link", "https://clipping.net/c/discover")), quote=True) + "' target='_blank' rel='noopener'>View</a></td></tr>")
+        opportunity_rows.append("<tr><td>" + str(rank) + "</td><td><b>" + html_escape(str(item.get("title", "Campaign"))) + "</b><br><span class='muted'>" + html_escape(str(item.get("brand", "Brand not disclosed"))) + "</span></td><td>" + html_escape(str(item.get("reward", "Not disclosed"))) + "</td><td>" + html_escape(str(item.get("budget", "Not disclosed"))) + "</td><td>" + html_escape(_activity(item)) + "</td><td><a class='btn sm' href='" + html_escape(str(item.get("link", "https://clipping.net/c/discover")), quote=True) + "' target='_blank' rel='noopener'>View</a></td></tr>")
     opportunity_table = "".join(opportunity_rows) or "<tr><td colspan='6' class='muted'>No public campaigns could be read yet.</td></tr>"
     error = "<p class='err'>" + html_escape(str(status.get("last_error") or "")) + "</p>" if status.get("last_error") else ""
     body = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CLIPPING.NET Campaign Monitor</title><style>
     body{{font:15px/1.5 system-ui;background:#10141b;color:#e6e9ef;max-width:1100px;margin:32px auto;padding:18px}}.panel{{background:#171c25;border:1px solid #2a3241;border-radius:12px;padding:20px;margin:16px 0}}input,button{{padding:11px;border-radius:8px;border:1px solid #354052;background:#111722;color:#eee}}button{{background:#5865f2;cursor:pointer;font-weight:700}}a{{color:#9fb2ff}}table{{width:100%;border-collapse:collapse}}td,th{{padding:10px;border-bottom:1px solid #2a3241;text-align:left}}.muted{{color:#a0a9b8}}.btn{{padding:5px 10px;border:1px solid #354052;border-radius:7px;text-decoration:none}}.err{{color:#ff8b8b}}@media(max-width:700px){{body{{margin:12px;padding:10px}}.scroll{{overflow-x:auto}}table{{min-width:700px}}}}</style></head><body>
-    <p><a href="/">← Dashboard</a></p><h1>CLIPPING.NET Campaign Monitor</h1><p class="muted">Public signed-out campaign discovery. Poll interval: {max(180, int(os.getenv("CLIPPING_POLL_SECONDS","300")))} seconds.</p>
+    <p><a href="/">← Dashboard</a></p><h1>CLIPPING.NET Campaign Monitor</h1><p class="muted">Campaign hunter. Reads the public discover page once every {clipping_monitor.POLL_SECONDS // 60} minutes (one request per check) and posts new campaigns to Discord.</p>
     <section class="panel"><h2>Monitor diagnostics</h2><p>Task: <b>{'Running' if status.get('running') else 'Starting'}</b> · Public campaigns found: <b>{int(status.get('campaign_count',0))}</b> · Alerts sent this process: <b>{int(status.get('sent_count',0))}</b></p>
-    <p>Last poll: {html_escape(str(status.get('last_poll') or 'Never'))}<br>Last successful fetch: {html_escape(str(status.get('last_success') or 'Never'))}</p>{error}
+    <p>Last check: {html_escape(_when(status.get('last_poll')))}<br>Last successful check: {html_escape(_when(status.get('last_success')))}<br>Next check: {html_escape(_when(status.get('next_poll')))}<br>Source: <a href="{html_escape(str(status.get('source') or ''), quote=True)}" target="_blank" rel="noopener">{html_escape(str(status.get('source') or ''))}</a></p>{error}
     <form method="post" action="/clipping-alerts/save"><input type="hidden" name="csrf" value="{html_escape(csrf)}"><label>Discord alert channel ID (paste copied ID)&nbsp; <input name="channel_id" inputmode="numeric" pattern="[0-9]{{15,20}}" value="{html_escape(str(channel))}" placeholder="Paste channel ID from Discord" required></label> <button>Save channel</button></form>
     <p class="muted"><b>How to set it:</b> In Discord enable User Settings → Advanced → Developer Mode. Right-click the target text channel → Copy Channel ID, paste it above, then Save. The bot needs permission to View Channel, Send Messages and Embed Links.</p>
     <p class="muted">The initial successful scan establishes a baseline to avoid dumping every old listing into Discord. Only newly appearing public campaign URLs are alerted after that.</p></section>
-    <section class="panel"><h2>Best clipping opportunities · budget high to low</h2><p class="muted">Sorted by disclosed remaining budget (descending), then disclosed reward per 1K views. This is a public-data opportunity ranking—not a guarantee that a campaign is easy to clip; platform/audience restrictions may be missing.</p><div class="scroll"><table><thead><tr><th>#</th><th>Campaign / Brand</th><th>Reward</th><th>Budget remaining</th><th>Platforms</th><th></th></tr></thead><tbody>{opportunity_table}</tbody></table></div></section>
+    <section class="panel"><h2>Best clipping opportunities · budget high to low</h2><p class="muted">Sorted by disclosed remaining budget (descending), then disclosed reward per 1K views. This is a public-data opportunity ranking—not a guarantee that a campaign is easy to clip; platform/audience restrictions may be missing.</p><div class="scroll"><table><thead><tr><th>#</th><th>Campaign / Brand</th><th>Reward</th><th>Budget left</th><th>Activity</th><th></th></tr></thead><tbody>{opportunity_table}</tbody></table></div></section>
     <section class="panel"><h2>Detected campaign history</h2><div class="scroll"><table><thead><tr><th>Detected</th><th>Campaign</th><th>Brand</th><th>Reward</th><th>Budget remaining</th><th></th></tr></thead><tbody>{table}</tbody></table></div></section></body></html>"""
     return HTMLResponse(body)
 

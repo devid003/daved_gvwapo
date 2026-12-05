@@ -1,12 +1,15 @@
-"""Public CLIPPING.NET campaign monitor for Syndicate.
+"""Public CLIPPING.NET campaign hunter for Syndicate.
 
-Only reads signed-out public campaign directory and public campaign pages. No login,
-session cookies, private dashboard endpoints, or undocumented API credentials.
+Reads ONLY the signed-out public discover page: one request per check. Every campaign card on
+that page already shows the brand, age, title, paid/budget, submissions and rate per 1K views,
+so no campaign detail pages are crawled. No login, cookies, private endpoints or credentials.
+
+If the site rate-limits us (HTTP 429) the monitor waits as long as the site asks (doubling up
+to 2 hours on repeated 429s) and returns to the normal interval after the next good check.
 """
 from __future__ import annotations
 
 import asyncio
-import html
 import json
 import logging
 import os
@@ -19,261 +22,287 @@ from urllib.parse import urljoin, urlparse
 import discord
 
 log = logging.getLogger("clipping_monitor")
-BASE = "https://clipping.net"
-DISCOVER = "https://clipping.net/c/discover"
-STATUS = {"running": False, "last_poll": None, "last_success": None,
-          "campaign_count": 0, "sent_count": 0, "last_error": "Monitor not started."}
-_RATE_LIMIT_UNTIL = 0.0
-_RATE_LIMIT_DELAY = 900  # conservative 15-minute cooldown when provider omits Retry-After
+DISCOVER = os.getenv("CLIPPING_DISCOVER_URL", "https://clipping.net/c/discover").strip()
+POLL_SECONDS = max(600, int(os.getenv("CLIPPING_POLL_SECONDS", "900") or "900"))
+MAX_BACKOFF = 7200          # never wait longer than 2 hours between tries
+MAX_ALERTS_PER_CHECK = 10   # flood guard for Discord
+BASELINE_KEY = "clipping_monitor_baseline_v2"  # v2: earlier versions baselined menu pages, not campaigns
+
+STATUS = {"running": False, "last_poll": None, "last_success": None, "next_poll": None,
+          "campaign_count": 0, "sent_count": 0, "last_error": "Monitor not started.",
+          "source": DISCOVER, "rate_limited_until": None}
+
+_CAMPAIGN_PATH = re.compile(r"^/c/campaigns/[0-9a-fA-F-]{8,}$")
+_MONEY = r"\$\s*([\d,]+(?:\.\d+)?)\s*([KkMm]?)"
+_AGE = re.compile(r"·\s*(\d+\s*(?:mo|[smhdwy]))\b", re.I)
+_PLATFORMS = (("TikTok", r"tik\s*tok"), ("Instagram", r"instagram|\breels?\b"),
+              ("YouTube", r"youtube|\bshorts\b"), ("X", r"\(x\)|\bx\.com\b|\btwitter\b"),
+              ("Facebook", r"facebook"), ("Twitch", r"twitch"))
 
 
-class _TextParser(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.text = []
-        self.links = []
+class RateLimited(Exception):
+    def __init__(self, retry_after: int):
+        super().__init__(f"CLIPPING.NET answered 429 Too Many Requests (asked to wait {retry_after}s)")
+        self.retry_after = retry_after
+
+
+class _CardParser(HTMLParser):
+    """Collects the visible text inside every <a> that links to a campaign (/c/campaigns/<id>)."""
+
+    def __init__(self, base: str):
+        super().__init__(convert_charrefs=True)
+        self.base = base
+        self.cards: list[tuple[str, list[str]]] = []
+        self._cur: tuple[str, list[str]] | None = None
+        self._nested = 0
         self._skip = 0
+
     def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        if tag in ("script", "style", "noscript"):
+        if tag in ("script", "style", "noscript", "svg"):
             self._skip += 1
-        if tag == "a" and attrs.get("href"):
-            self.links.append(attrs["href"])
+        if tag != "a":
+            return
+        if self._cur is not None:
+            self._nested += 1
+            return
+        url = urljoin(self.base, dict(attrs).get("href") or "")
+        u = urlparse(url)
+        if _CAMPAIGN_PATH.match(u.path):
+            self._cur = (f"{u.scheme}://{u.netloc}{u.path}", [])
+
     def handle_endtag(self, tag):
-        if tag in ("script", "style", "noscript") and self._skip:
+        if tag in ("script", "style", "noscript", "svg") and self._skip:
             self._skip -= 1
+        if tag == "a" and self._cur is not None:
+            if self._nested:
+                self._nested -= 1
+                return
+            self.cards.append(self._cur)
+            self._cur = None
+
     def handle_data(self, data):
-        if not self._skip:
+        if self._cur is not None and not self._skip:
             s = " ".join(data.split())
             if s:
-                self.text.append(s)
+                self._cur[1].append(s)
 
 
-def _fetch(url):
-    import urllib.request
+def _money(num: str, suffix: str) -> float:
+    return float(num.replace(",", "")) * {"k": 1e3, "m": 1e6}.get(suffix.lower(), 1)
+
+
+def _fmt_money(v: float) -> str:
+    if v >= 1e6:
+        return f"${v / 1e6:.1f}M".replace(".0M", "M")
+    if v >= 1e3:
+        return f"${v / 1e3:.1f}K".replace(".0K", "K")
+    return f"${v:,.0f}" if float(v).is_integer() else f"${v:,.2f}"
+
+
+def _parse_card(url: str, parts: list[str]) -> dict | None:
+    text = " ".join(parts)
+    if not text:
+        return None
+    amounts = re.search(_MONEY + r"\s*/\s*" + _MONEY, text)
+    pool = re.search(r"\$\s*[\d,.]+\s*[KkMm]?\s*pool", text, re.I)
+    rate = re.search(r"((?:up to\s*)?\$\s*[\d.]+(?:\s*[–-]\s*\$?\s*[\d.]+)?)\s*(?:/|per)\s*1K", text, re.I)
+
+    # Brand and age come before the title: "Brand Verified ·2w Title $paid/$budget N $rate/1K"
+    first_money = min([m.start() for m in (amounts, pool, rate) if m] or [len(text)])
+    head = text[:first_money].strip()
+    age_m = _AGE.search(head)
+    if age_m:
+        brand = head[:age_m.start()].replace("Verified", "").strip(" ·|")
+        title = head[age_m.end():].strip(" ·|")
+        age = age_m.group(1).replace(" ", "")
+    else:
+        brand, title, age = "", head.strip(" ·|"), ""
+    title = title or "Untitled campaign"
+
+    paid = total = remaining = None
+    submissions = ""
+    if amounts:
+        paid = _money(amounts.group(1), amounts.group(2))
+        total = _money(amounts.group(3), amounts.group(4))
+        remaining = max(0.0, total - paid)
+        tail = re.match(r"\s*([\d.,]+\s*[Kk]?)(?=\s*(?:\$|up to|$))", text[amounts.end():], re.I)
+        if tail:
+            submissions = tail.group(1).replace(" ", "")
+    if rate:
+        reward = re.sub(r"\s+", " ", rate.group(1)).strip()
+        reward = re.sub(r"^up to", "Up to", reward, flags=re.I) + " / 1K views"
+    elif pool:
+        reward = "Pool: " + re.sub(r"\s+", "", pool.group(0)).replace("pool", "").replace("Pool", "")
+    else:
+        reward = "Not shown on the listing"
+    if remaining is not None:
+        budget = f"{_fmt_money(remaining)} left of {_fmt_money(total)}"
+    elif pool:
+        budget = "Pool campaign"
+    else:
+        budget = "Not shown on the listing"
+    platforms = [name for name, pat in _PLATFORMS if re.search(pat, title, re.I)]
+    rate_value = -1.0
+    if rate:
+        nums = re.findall(r"[\d.]+", rate.group(1))
+        rate_value = max(float(n) for n in nums) if nums else -1.0
+    return {
+        "id": url, "link": url, "title": title[:180], "brand": (brand or "Not shown")[:100],
+        "reward": reward, "budget": budget, "age": age, "submissions": submissions,
+        "platforms": ", ".join(platforms) or "Not shown on the listing",
+        "remaining_value": remaining if remaining is not None else -1.0,
+        "budget_total": total if total is not None else -1.0,
+        "rate_value": rate_value,
+        "status": "Budget used up" if remaining == 0 else "Live",
+    }
+
+
+def parse_discover(source: str, base: str) -> list[dict]:
+    p = _CardParser(base)
+    p.feed(source)
+    seen, campaigns = set(), []
+    for url, parts in p.cards:
+        if url in seen:
+            continue  # the same campaign can appear in several page sections
+        rec = _parse_card(url, parts)
+        if rec:
+            seen.add(url)
+            campaigns.append(rec)
+    return campaigns
+
+
+def _fetch(url: str) -> tuple[str, str]:
     import urllib.error
-    global _RATE_LIMIT_UNTIL
-    now = time.time()
-    if now < _RATE_LIMIT_UNTIL:
-        raise RuntimeError(f"CLIPPING.NET rate-limit cooldown active for {int(_RATE_LIMIT_UNTIL-now)}s")
+    import urllib.request
     req = urllib.request.Request(url, headers={
-        "User-Agent": "SyndicateCampaignMonitor/1.0 (+public listing monitor)",
+        "User-Agent": "SyndicateCampaignMonitor/2.0 (+public listing monitor; one request per 15 min)",
         "Accept": "text/html,application/xhtml+xml",
     })
     try:
-        with urllib.request.urlopen(req, timeout=22) as response:
-            return response.read(3_000_000).decode("utf-8", "replace")
+        with urllib.request.urlopen(req, timeout=25) as response:
+            return response.read(4_000_000).decode("utf-8", "replace"), response.geturl()
     except urllib.error.HTTPError as exc:
         if exc.code == 429:
-            retry = exc.headers.get("Retry-After", "")
             try:
-                delay = max(300, min(3600, int(retry)))
+                retry = int(exc.headers.get("Retry-After", "") or 0)
             except (TypeError, ValueError):
-                delay = _RATE_LIMIT_DELAY
-            _RATE_LIMIT_UNTIL = time.time() + delay
-            log.warning("CLIPPING.NET returned HTTP 429; backing off for %d seconds (Retry-After=%r)", delay, retry)
+                retry = 0
+            raise RateLimited(max(POLL_SECONDS, min(MAX_BACKOFF, retry or 1800))) from exc
         raise
 
 
-def _parse_html(source):
-    p = _TextParser()
-    p.feed(source)
-    return p
+def rank(campaigns: list[dict]) -> list[dict]:
+    """Best opportunities first: most budget left, then the highest rate per 1K."""
+    return sorted(campaigns, key=lambda c: (float(c.get("remaining_value", -1) or -1),
+                                            float(c.get("rate_value", -1) or -1)), reverse=True)
 
 
-def _money_rate(text):
-    # CLIPPING publicly documents per-100K rate cards. Convert USD /100K to USD /1K.
-    vals = re.findall(r"\$\s*([\d,]+(?:\.\d{1,2})?)\s*(?:to\s*\$?\s*([\d,]+(?:\.\d{1,2})?)\s*)?/(?:\s*)100K", text, re.I)
-    if not vals:
-        pools = re.search(r"\$\s*[\d,]+(?:\.\d{1,2})?\s*(?:in\s+pools?|pool)", text, re.I)
-        return "Pool-based / no per-view rate disclosed" if pools else "Not disclosed in the available campaign page."
-    def fmt(v):
-        return f"{float(v.replace(',', '')) / 100:.2f}".rstrip("0").rstrip(".")
-    first, second = vals[0]
-    return f"${fmt(first)}" + (f"–${fmt(second)}" if second else "") + " / 1K views"
-
-
-def _campaign_link(href):
-    u = urlparse(urljoin(BASE, href))
-    if u.netloc != "clipping.net" or not re.fullmatch(r"/c/[a-zA-Z0-9-]+", u.path):
-        return None
-    if u.path == "/c/discover":
-        return None
-    return u.geturl()
-
-
-def _extract_campaigns(discover_html):
-    p = _parse_html(discover_html)
-    links = []
-    for href in p.links:
-        link = _campaign_link(href)
-        if link and link not in links:
-            links.append(link)
-    return links[:100]
-
-
-def _campaign_record(url, source):
-    p = _parse_html(source)
-    text = " ".join(p.text)
-    title = ""
-    m = re.search(r"<title[^>]*>(.*?)</title>", source, re.I | re.S)
-    if m:
-        title = html.unescape(re.sub(r"<[^>]+>", "", m.group(1))).strip()
-        title = re.sub(r"\s*[|·-]\s*CLIPPING.*$", "", title, flags=re.I).strip()
-    if not title or title.lower() in ("campaigns", "discover"):
-        # First heading is usually the campaign name, excluding generic labels.
-        hm = re.search(r"<h1[^>]*>(.*?)</h1>", source, re.I | re.S)
-        if hm:
-            title = html.unescape(re.sub(r"<[^>]+>", " ", hm.group(1))).strip()
-    title = title or url.rstrip("/").split("/")[-1].replace("-", " ").title()
-
-    # The page often exposes the brand as adjacent visible text; never infer a brand from slug.
-    brand = "Not disclosed in the available campaign feed."
-    bm = re.search(r"(?:Brand|By)\s*[:·]?\s*([A-Z][\w &.'-]{1,70})", text, re.I)
-    if bm:
-        brand = bm.group(1).strip()
-    elif title and not re.search(r"\b(clipping campaign|campaign)\b", title, re.I):
-        # Public campaign pages generally use campaign title as brand identity when distinct brand field is absent.
-        brand = "Not separately disclosed"
-
-    reward = _money_rate(text)
-    budget = "Not disclosed in the signed-out public page."
-    bm2 = re.search(r"(?:\$\s*[\d,]+(?:\.\d{1,2})?\s*(?:left|remaining|up for grabs)|(?:left|remaining)\s*\$\s*[\d,]+)", text, re.I)
-    if bm2:
-        budget = bm2.group(0).strip()
-    platforms = []
-    for name in ("FACEBOOK", "INSTAGRAM", "TIKTOK", "X", "YOUTUBE"):
-        if re.search(r"\b" + re.escape(name) + r"\b", text, re.I):
-            platforms.append(name)
-    platform_value = ", ".join(platforms) if platforms else "Not disclosed in the available campaign page."
-    audience = "Not disclosed in the available campaign page."
-    am = re.search(r"(?:Audience|Countries)\s*[:·]?\s*([A-Za-z ,/+-]{2,140})", text, re.I)
-    if am:
-        audience = am.group(1).strip()
-    status = "Live"
-    if re.search(r"\b(paused|no live bounties|all bounties closed|ended)\b", text, re.I):
-        status = "Paused/Closed"
-    return {"id": url, "title": title[:180], "brand": brand[:100], "reward": reward,
-            "budget": budget, "platforms": platform_value, "audience": audience,
-            "status": status, "link": url}
-
-
-async def _get_campaigns():
-    discover = await asyncio.to_thread(_fetch, DISCOVER)
-    links = _extract_campaigns(discover)
-    results = []
-    # Crawl public detail pages in bounded batches to avoid overloading the site.
-    for i in range(0, len(links), 5):
-        batch = links[i:i+5]
-        pages = await asyncio.gather(*(asyncio.to_thread(_fetch, u) for u in batch), return_exceptions=True)
-        for url, page in zip(batch, pages):
-            if isinstance(page, Exception):
-                log.warning("Public CLIPPING campaign page failed (%s): %s", url, page)
-                continue
-            try:
-                results.append(_campaign_record(url, page))
-            except Exception:
-                log.exception("Could not parse public campaign page %s", url)
-        await asyncio.sleep(0.8)
-    return results
-
-
-def _discord_embed(c, detected):
+def _discord_embed(c: dict, detected: float):
     from zoneinfo import ZoneInfo
     try:
-        display_tz = ZoneInfo(os.getenv("DISPLAY_TZ", "Asia/Manila"))
+        tz = ZoneInfo(os.getenv("DISPLAY_TZ", "Asia/Manila"))
     except Exception:
-        display_tz = datetime.now().astimezone().tzinfo
-    local_dt = datetime.fromtimestamp(detected, tz=display_tz)
-    detected_local = local_dt.strftime("%B %d, %Y")
-    clock_local = local_dt.strftime("Today at %-I:%M %p")
-    desc = (
-        f"🎯 **Campaign:** {c['title']}\n\n"
-        f"🏢 **Brand:** {c['brand']}\n\n"
-        f"💰 **Reward:** {c['reward']}\n\n"
-        f"📊 **Budget Remaining:** {c['budget']}\n\n"
-        f"🌐 **Platforms:** {c['platforms']}\n\n"
-        f"👥 **Audience Requirements**\n{c['audience']}\n\n"
-        f"📍 **Located by:** David_5522\n\n"
-        f"🕒 **Detected:** {detected_local}"
-    )
-    embed = discord.Embed(description=desc[:4096], color=0x5865F2, timestamp=local_dt)
-    embed.set_footer(text=f"📡 Syndicate Campaign Monitor • Automatic campaign detection enabled. • {clock_local}")
+        tz = datetime.now().astimezone().tzinfo
+    local_dt = datetime.fromtimestamp(detected, tz=tz)
+    lines = [f"🎯 **Campaign:** {c['title']}", f"🏢 **Brand:** {c['brand']}",
+             f"💰 **Reward:** {c['reward']}", f"📊 **Budget:** {c['budget']}"]
+    if c.get("submissions"):
+        lines.append(f"🎬 **Submissions so far:** {c['submissions']}")
+    if c.get("platforms") and "Not shown" not in c["platforms"]:
+        lines.append(f"🌐 **Platforms:** {c['platforms']}")
+    lines += ["📍 **Located by:** David_5522", f"🕒 **Detected:** {local_dt.strftime('%B %d, %Y · %I:%M %p').replace(' 0', ' ')}"]
+    embed = discord.Embed(title="🆕 New CLIPPING campaign", description="\n\n".join(lines)[:4096],
+                          color=0x5865F2, timestamp=local_dt)
+    embed.set_footer(text="📡 Syndicate Campaign Hunter • CLIPPING.NET")
     view = discord.ui.View(timeout=None)
     view.add_item(discord.ui.Button(label="VIEW CAMPAIGN", style=discord.ButtonStyle.link, url=c["link"]))
     return embed, view
 
 
+async def _resolve_channel(db, bot):
+    raw = str(await asyncio.to_thread(db.get_setting, "clipping_alert_channel_id", "") or "").strip()
+    raw = raw or os.getenv("CLIPPING_ALERT_CHANNEL_ID", "").strip()
+    if not (raw.isdigit() and bot.is_ready()):
+        return None
+    channel = bot.get_channel(int(raw))
+    if channel is None:
+        try:
+            channel = await bot.fetch_channel(int(raw))
+        except Exception:
+            return None
+    return channel if hasattr(channel, "send") else None
+
+
+async def _load_json(db, key, default):
+    try:
+        value = json.loads(await asyncio.to_thread(db.get_setting, key, json.dumps(default)) or json.dumps(default))
+        return value if isinstance(value, type(default)) else default
+    except Exception:
+        return default
+
+
+async def check_once(db, bot) -> int:
+    """One check: fetch the discover page, store the ranked snapshot, alert new campaigns. Returns alerts sent."""
+    html_src, final_url = await asyncio.to_thread(_fetch, DISCOVER)
+    campaigns = parse_discover(html_src, final_url)
+    if not campaigns:
+        raise RuntimeError("The discover page loaded, but no campaign cards were found on it. "
+                           "The site layout may have changed or it may be serving a bot-check page.")
+    ranked = rank(campaigns)
+    await asyncio.to_thread(db.set_setting, "clipping_campaign_snapshot", json.dumps(ranked[:100], ensure_ascii=False))
+    STATUS.update(last_success=time.time(), campaign_count=len(campaigns), last_error="", rate_limited_until=None)
+
+    known = set(await _load_json(db, "clipping_campaign_ids_v2", []))
+    if await asyncio.to_thread(db.get_setting, BASELINE_KEY, "0") != "1":
+        # First good check: remember what's already listed so old campaigns don't flood Discord.
+        await asyncio.to_thread(db.set_setting, "clipping_campaign_ids_v2", json.dumps(sorted(c["id"] for c in campaigns)))
+        await asyncio.to_thread(db.set_setting, BASELINE_KEY, "1")
+        log.info("CLIPPING hunter baseline saved with %d campaigns", len(campaigns))
+        return 0
+    fresh = [c for c in ranked if c["id"] not in known and c["status"] == "Live"]
+    if not fresh:
+        return 0
+    channel = await _resolve_channel(db, bot)
+    if channel is None:
+        STATUS["last_error"] = f"{len(fresh)} new campaign(s) found, but the alert channel isn't set or the bot can't see it."
+        return 0
+    history = await _load_json(db, "clipping_campaign_history", [])
+    sent = 0
+    for c in fresh[:MAX_ALERTS_PER_CHECK]:
+        detected = time.time()
+        embed, view = _discord_embed(c, detected)
+        await channel.send(embed=embed, view=view)
+        c["detected"] = datetime.fromtimestamp(detected).astimezone().strftime("%Y-%m-%d %H:%M")
+        history.insert(0, c)
+        known.add(c["id"])
+        sent += 1
+        await asyncio.sleep(1)
+    STATUS["sent_count"] = int(STATUS.get("sent_count", 0)) + sent
+    await asyncio.to_thread(db.set_setting, "clipping_campaign_ids_v2", json.dumps(sorted(known)))
+    await asyncio.to_thread(db.set_setting, "clipping_campaign_history", json.dumps(history[:300], ensure_ascii=False))
+    return sent
+
+
 async def monitor(db, bot):
     STATUS.update(running=True, last_error="")
-    raw = await asyncio.to_thread(db.get_setting, "clipping_campaign_history", "[]")
-    # db.get_setting can be synchronous in this project (called via app.run wrapper elsewhere).
-    try:
-        history = json.loads(raw or "[]")
-    except Exception:
-        history = []
-    if not isinstance(history, list):
-        history = []
-    known = {str(x.get("id")) for x in history if isinstance(x, dict) and x.get("id")}
-    saved_ids = await asyncio.to_thread(db.get_setting, "clipping_campaign_ids", "[]")
-    try:
-        known.update(str(x) for x in json.loads(saved_ids or "[]"))
-    except Exception:
-        pass
-    interval = max(180, int(os.getenv("CLIPPING_POLL_SECONDS", "300")))
+    backoff = 0
     while True:
+        wait = POLL_SECONDS
+        STATUS["last_poll"] = time.time()
         try:
-            STATUS["last_poll"] = time.time()
-            channel_raw = str(await asyncio.to_thread(db.get_setting, "clipping_alert_channel_id", "") or "").strip()
-            if not channel_raw:
-                channel_raw = os.getenv("CLIPPING_ALERT_CHANNEL_ID", "").strip()
-            channel = None
-            if channel_raw.isdigit() and bot.is_ready():
-                channel = bot.get_channel(int(channel_raw))
-                if channel is None:
-                    try:
-                        channel = await bot.fetch_channel(int(channel_raw))
-                    except Exception:
-                        channel = None
-            campaigns = await _get_campaigns()
-            # Current public snapshot, ordered by disclosed budget then reward, descending.
-            def _amount(value):
-                m = re.search(r"\$\s*([\d,]+(?:\.\d+)?)", str(value or ""))
-                return float(m.group(1).replace(",", "")) if m else -1.0
-            def _rate(value):
-                m = re.search(r"\$\s*([\d,]+(?:\.\d+)?)\s*/\s*1K", str(value or ""), re.I)
-                return float(m.group(1).replace(",", "")) if m else -1.0
-            campaigns.sort(key=lambda c: (_amount(c.get("budget")), _rate(c.get("reward"))), reverse=True)
-            await asyncio.to_thread(db.set_setting, "clipping_campaign_snapshot", json.dumps(campaigns[:100], ensure_ascii=False))
-            STATUS.update(last_success=time.time(), campaign_count=len(campaigns), last_error="")
-            fresh = [c for c in campaigns if c["id"] not in known]
-            # First successful run establishes a baseline, preventing a flood of old listings.
-            baseline = await asyncio.to_thread(db.get_setting, "clipping_monitor_initialized", "0")
-            if baseline != "1":
-                known.update(c["id"] for c in campaigns)
-                await asyncio.to_thread(db.set_setting, "clipping_campaign_ids", json.dumps(sorted(known)))
-                await asyncio.to_thread(db.set_setting, "clipping_monitor_initialized", "1")
-                log.info("CLIPPING monitor initialized baseline with %d public campaign links", len(campaigns))
-            elif channel is not None and hasattr(channel, "send"):
-                for c in fresh:
-                    detected = time.time()
-                    embed, view = _discord_embed(c, detected)
-                    await channel.send(embed=embed, view=view)
-                    c["detected"] = datetime.fromtimestamp(detected).astimezone().isoformat()
-                    history.insert(0, c)
-                    known.add(c["id"])
-                    STATUS["sent_count"] = int(STATUS.get("sent_count", 0)) + 1
-                    await asyncio.to_thread(db.set_setting, "clipping_campaign_ids", json.dumps(sorted(known)))
-                    await asyncio.to_thread(db.set_setting, "clipping_campaign_history", json.dumps(history[:300], ensure_ascii=False))
-            elif fresh:
-                STATUS["last_error"] = "New campaigns found, but alert channel is unset/unavailable; not marking them delivered."
-            log.info("CLIPPING public campaign poll: %d found, %d fresh", len(campaigns), len(fresh))
+            sent = await check_once(db, bot)
+            backoff = 0
+            log.info("CLIPPING hunter check ok: %d campaigns, %d alerts sent", STATUS["campaign_count"], sent)
         except asyncio.CancelledError:
             raise
+        except RateLimited as exc:
+            backoff = min(MAX_BACKOFF, max(POLL_SECONDS, exc.retry_after, backoff * 2 if backoff else 0))
+            wait = backoff
+            STATUS.update(last_error=f"{exc}. Waiting {wait // 60} min before trying again.",
+                          rate_limited_until=time.time() + wait)
+            log.warning("CLIPPING hunter rate-limited; next try in %ss", wait)
         except Exception as exc:
             STATUS["last_error"] = f"{type(exc).__name__}: {str(exc)[:350]}"
-            log.exception("CLIPPING campaign monitor cycle failed")
-            # Don't repeatedly hit a source that has explicitly rate-limited us.
-            if time.time() < _RATE_LIMIT_UNTIL:
-                interval = max(interval, int(_RATE_LIMIT_UNTIL - time.time()) + 30)
-        await asyncio.sleep(interval)
+            log.exception("CLIPPING hunter check failed")
+        STATUS["next_poll"] = time.time() + wait
+        await asyncio.sleep(wait)
