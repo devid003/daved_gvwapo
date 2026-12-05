@@ -107,7 +107,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
                      "/api/android-logcat", "/android-logcat", "/security",
                      "/security/gate", "/security/log", "/security/approve-web",
                      "/security/panel", "/security/panel/remove", "/security/reset", "/security/decide", "/security/tag-ban/save",
-                     "/members", "/member", "/member-trace", "/member/warn", "/member/unwarn",
+                     "/website-accounts", "/members", "/member", "/member-trace", "/member/warn", "/member/unwarn",
                      "/member/export", "/name-history", "/daily", "/daily/save",
                      "/daily/send", "/api/overview/live", "/api/security/live", "/logcat", "/api/logcat",
                      "/api/uploads/live", "/uploads/channels", "/uploads/settings",
@@ -2697,6 +2697,27 @@ async def member_trace_page(request):
     })
 
 
+
+
+async def website_accounts_page(request):
+    if not authed(request):
+        return redirect("/login")
+    users = await run(db.list_web_users, 1000)
+    rows = []
+    for u in users:
+        created = u.created_at
+        if created:
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=dt.timezone.utc)
+            created = created.astimezone(TZ).strftime("%Y-%m-%d %H:%M:%S %Z")
+        else:
+            created = "—"
+        discord = html_escape(str(u.discord_name or "Not linked"))
+        discord_id = str(u.discord_user_id or "")
+        rows.append(f"<tr><td>{html_escape(str(u.username))}</td><td>{discord}<br><small>{html_escape(discord_id)}</small></td><td>{html_escape(created)}</td><td>Stored as secure hash — not viewable</td><td>{'Active' if u.active else 'Disabled'}</td></tr>")
+    table = "".join(rows) or '<tr><td colspan="5">No website accounts registered yet.</td></tr>'
+    html = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Website Accounts</title><style>body{{font:15px system-ui;background:#10141b;color:#e6e9ef;margin:30px auto;padding:20px;max-width:1200px}}a{{color:#9bb0ff}}table{{width:100%;border-collapse:collapse;background:#171c25}}th,td{{padding:12px;border:1px solid #303746;text-align:left;overflow-wrap:anywhere}}th{{background:#232a36}}small{{opacity:.7}}.note{{padding:14px;background:#232a36;border-radius:8px;margin:16px 0}}</style></head><body><h1>Website Accounts</h1><p>Registered website users, linked Discord identities, and account creation timestamps.</p><div class="note"><b>Password visibility:</b> Existing passwords cannot be displayed. The website stores password hashes, not recoverable plaintext passwords. Use a password-reset flow to issue a new credential rather than exposing passwords.</div><p><b>Total accounts:</b> {len(users)}</p><table><thead><tr><th>Website username</th><th>Discord identity</th><th>Registered at ({html_escape(TZ_LABEL)})</th><th>Password</th><th>Status</th></tr></thead><tbody>{table}</tbody></table><p><a href="/">Back to dashboard</a></p></body></html>"""
+    return HTMLResponse(html)
 
 
 async def members_page(request):
@@ -6356,6 +6377,7 @@ app = Starlette(
         Route("/security/verify", security_verify, methods=["POST"]),
         Route("/security/resend", security_resend, methods=["POST"]),
         Route("/member-trace", member_trace_page),
+        Route("/website-accounts", website_accounts_page),
         Route("/members", members_page),
         Route("/member", member_history),
         Route("/member/warn", member_warn, methods=["POST"]),
