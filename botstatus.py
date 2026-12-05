@@ -206,7 +206,7 @@ async def _upsert(gid: int, ch, *, offline: bool = False) -> None:
     st = state()
     footer = ("Offline. Updates will resume when the bot is back."
               if offline else
-              f"Refreshes every {interval_text(interval_mins(gid))}. If the time above gets old, the bot is down.")
+              f"Refreshes every {interval_text(min(interval_mins(gid), REFRESH_CAP_MINS))}. If the time above gets old, the bot is down.")
     embed = build_embed(st, offline=offline, footer=footer)
     img = None if offline else await run(_graph_bytes)
     if img:
@@ -295,11 +295,15 @@ def _due(gid: int) -> bool:
         last = float(raw)
     except ValueError:
         last = 0.0
-    return (time.time() - last) >= interval_mins(gid) * 60
+    return (time.time() - last) >= min(interval_mins(gid), REFRESH_CAP_MINS) * 60
+
+
+REFRESH_CAP_MINS = 2  # edit at least this often so ping/"Checked" stay current (safe for Discord)
 
 
 async def tick() -> None:
     global _first_tick
+    force = _first_tick  # right after the bot (re)starts, always update so it shows it's back
     _first_tick = False
     current = state()
     current_state = current.get("color", "red")
@@ -309,7 +313,7 @@ async def tick() -> None:
             # Refresh on the owner's interval, or right away when the state changes
             # (e.g. maintenance toggled). Editing every 5s got rate-limited by Discord.
             last_state = await run(db.get_setting, _s("health_last_state", gid), "")
-            if last_state == current_state and not await run(_due, gid):
+            if not force and last_state == current_state and not await run(_due, gid):
                 continue
             await _upsert(gid, ch)
             await run(db.set_setting, _s("health_last", gid), str(time.time()))
@@ -323,6 +327,7 @@ async def post_offline() -> None:
     try:
         for gid, ch in await _targets():
             await _upsert(gid, ch, offline=True)
+            await run(db.set_setting, _s("health_last_state", gid), "offline")
     except Exception:                            # noqa: BLE001
         log.exception("post_offline failed")
 
