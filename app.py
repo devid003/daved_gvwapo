@@ -6316,7 +6316,7 @@ async def clipping_campaign_import(request):
     brand = str(form.get("brand", "")).strip()[:100] or "Manually imported"
     reward = str(form.get("reward", "")).strip()[:120]
     budget = str(form.get("budget", "")).strip()[:120] or "Not provided"
-    if not re.fullmatch(r"https?://(?:www\\.)?clipping\\.net/c/campaigns/[0-9a-fA-F-]{8,}/?", url):
+    if not re.fullmatch(r"https?://(?:www\.)?clipping\.net/c/campaigns/[0-9a-fA-F-]{8,}/?", url):
         flash(request, "Use a public Clipping.net campaign URL (not the discover page).")
         return redirect("/clipping-campaigns")
     if not title or not reward:
@@ -6350,7 +6350,7 @@ async def clipping_campaign_import(request):
         channel = await clipping_monitor._resolve_channel(db, discord_bot.bot)
         if channel is not None:
             embed = discord.Embed(title="Manually imported CLIPPING campaign",
-                description=f"**Campaign:** {title}\\n**Brand:** {brand}\\n**Reward:** {reward}\\n**Budget:** {budget}\\n**Source:** {url}",
+                description=f"**Campaign:** {title}\n**Brand:** {brand}\n**Reward:** {reward}\n**Budget:** {budget}\n**Source:** {url}",
                 color=0x5865F2)
             view = discord.ui.View(timeout=None)
             view.add_item(discord.ui.Button(label="VIEW CAMPAIGN", style=discord.ButtonStyle.link, url=url))
