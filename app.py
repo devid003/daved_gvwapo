@@ -100,7 +100,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
                      "/device-resets", "/device-resets/save", "/device-resets/panel", "/device-resets/panel/remove",
                      "/device-resets/link-account",
                      "/device-resets/reset", "/device-resets/send-code", "/device-resets/delete",
-                     "/image/toggle", "/maintenance/toggle", "/whop-alerts/save", "/clipping-campaigns", "/clipping-alerts/save", "/redeem-kick/run", "/redeem-kick/cancel", "/uploads", "/antinuke",
+                     "/image/toggle", "/maintenance/toggle", "/whop-alerts/save", "/clipping-campaigns", "/clipping-alerts/save", "/clipping-campaigns/import", "/redeem-kick/run", "/redeem-kick/cancel", "/uploads", "/antinuke",
                      "/antinuke/save", "/links", "/links/save", "/links/invites",
                      "/unsent", "/unsent/save", "/unsent/channel", "/status",
                      "/status/save", "/status/channel", "/status.json", "/ip-locator",
@@ -6300,9 +6300,65 @@ async def clipping_campaigns_page(request):
     <form method="post" action="/clipping-alerts/save"><input type="hidden" name="csrf" value="{html_escape(csrf)}"><label>Discord alert channel ID (paste copied ID)&nbsp; <input name="channel_id" inputmode="numeric" pattern="[0-9]{{15,20}}" value="{html_escape(str(channel))}" placeholder="Paste channel ID from Discord" required></label> <button>Save channel</button></form>
     <p class="muted"><b>How to set it:</b> In Discord enable User Settings → Advanced → Developer Mode. Right-click the target text channel → Copy Channel ID, paste it above, then Save. The bot needs permission to View Channel, Send Messages and Embed Links.</p>
     <p class="muted">The initial successful scan establishes a baseline to avoid dumping every old listing into Discord. Only newly appearing public campaign URLs are alerted after that.</p></section>
-    <section class="panel"><h2>Best clipping opportunities · budget high to low</h2><p class="muted">Sorted by disclosed remaining budget (descending), then disclosed reward per 1K views. This is a public-data opportunity ranking—not a guarantee that a campaign is easy to clip; platform/audience restrictions may be missing.</p><div class="scroll"><table><thead><tr><th>#</th><th>Campaign / Brand</th><th>Reward</th><th>Budget left</th><th>Activity</th><th></th></tr></thead><tbody>{opportunity_table}</tbody></table></div></section>
+    <section class="panel"><h2>Manual campaign import</h2><p class="muted">When automatic discovery is blocked (HTTP 429), paste a public campaign URL and enter the details visible to you. The opportunity is saved in this dashboard and a Discord alert is sent if the channel is available.</p><form method="post" action="/clipping-campaigns/import"><input type="hidden" name="csrf" value="{html_escape(csrf)}"><p><label>Campaign URL <input name="campaign_url" type="url" required placeholder="https://clipping.net/c/campaigns/..." style="width:min(100%,560px)"></label></p><p><label>Campaign title <input name="title" required maxlength="180"></label> <label>Brand <input name="brand" maxlength="100"></label></p><p><label>Reward <input name="reward" required maxlength="120" placeholder="$5 / 1K views"></label> <label>Budget remaining <input name="budget" maxlength="120" placeholder="$1,200 left"></label></p><button>Import campaign</button></form></section><section class="panel"><h2>Best clipping opportunities · budget high to low</h2><p class="muted">Sorted by disclosed remaining budget (descending), then disclosed reward per 1K views. This is a public-data opportunity ranking—not a guarantee that a campaign is easy to clip; platform/audience restrictions may be missing.</p><div class="scroll"><table><thead><tr><th>#</th><th>Campaign / Brand</th><th>Reward</th><th>Budget left</th><th>Activity</th><th></th></tr></thead><tbody>{opportunity_table}</tbody></table></div></section>
     <section class="panel"><h2>Detected campaign history</h2><div class="scroll"><table><thead><tr><th>Detected</th><th>Campaign</th><th>Brand</th><th>Reward</th><th>Budget remaining</th><th></th></tr></thead><tbody>{table}</tbody></table></div></section></body></html>"""
     return HTMLResponse(body)
+
+
+async def clipping_campaign_import(request):
+    if not authed(request):
+        return redirect("/login")
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    url = str(form.get("campaign_url", "")).strip()
+    title = str(form.get("title", "")).strip()[:180]
+    brand = str(form.get("brand", "")).strip()[:100] or "Manually imported"
+    reward = str(form.get("reward", "")).strip()[:120]
+    budget = str(form.get("budget", "")).strip()[:120] or "Not provided"
+    if not re.fullmatch(r"https?://(?:www\\.)?clipping\\.net/c/campaigns/[0-9a-fA-F-]{8,}/?", url):
+        flash(request, "Use a public Clipping.net campaign URL (not the discover page).")
+        return redirect("/clipping-campaigns")
+    if not title or not reward:
+        flash(request, "Campaign title and reward are required.")
+        return redirect("/clipping-campaigns")
+    url = url.rstrip("/")
+    item = {"id": url, "link": url, "title": title, "brand": brand, "reward": reward,
+            "budget": budget, "age": "", "submissions": "", "platforms": "Manually imported",
+            "remaining_value": -1.0, "budget_total": -1.0, "rate_value": -1.0,
+            "status": "Live", "manual": True,
+            "detected": dt.datetime.now(TZ).strftime("%Y-%m-%d %H:%M")}
+    snapshot_raw = await run(db.get_setting, "clipping_campaign_snapshot", "[]")
+    try:
+        snapshot = json.loads(snapshot_raw or "[]")
+        if not isinstance(snapshot, list): snapshot = []
+    except Exception:
+        snapshot = []
+    snapshot = [x for x in snapshot if str(x.get("id")) != url]
+    snapshot.insert(0, item)
+    await run(db.set_setting, "clipping_campaign_snapshot", json.dumps(snapshot[:100], ensure_ascii=False))
+    history_raw = await run(db.get_setting, "clipping_campaign_history", "[]")
+    try:
+        history = json.loads(history_raw or "[]")
+        if not isinstance(history, list): history = []
+    except Exception:
+        history = []
+    if not any(str(x.get("id")) == url for x in history):
+        history.insert(0, item)
+        await run(db.set_setting, "clipping_campaign_history", json.dumps(history[:300], ensure_ascii=False))
+    try:
+        channel = await clipping_monitor._resolve_channel(db, discord_bot.bot)
+        if channel is not None:
+            embed = discord.Embed(title="Manually imported CLIPPING campaign",
+                description=f"**Campaign:** {title}\\n**Brand:** {brand}\\n**Reward:** {reward}\\n**Budget:** {budget}\\n**Source:** {url}",
+                color=0x5865F2)
+            view = discord.ui.View(timeout=None)
+            view.add_item(discord.ui.Button(label="VIEW CAMPAIGN", style=discord.ButtonStyle.link, url=url))
+            await channel.send(embed=embed, view=view)
+    except Exception as exc:
+        log.warning("Manual CLIPPING campaign saved; Discord notification failed: %s", exc)
+    flash(request, "Campaign imported into the opportunity list.")
+    return redirect("/clipping-campaigns")
 
 
 async def clipping_alerts_save(request):
@@ -6379,6 +6435,7 @@ app = Starlette(
         Route("/whop-campaigns", whop_campaigns_page),
         Route("/clipping-campaigns", clipping_campaigns_page),
         Route("/clipping-alerts/save", clipping_alerts_save, methods=["POST"]),
+        Route("/clipping-campaigns/import", clipping_campaign_import, methods=["POST"]),
         Route("/dashboard/whop-campaigns", whop_campaigns_page),
         Route("/login", login, methods=["GET", "POST"]),
         Route("/logout", logout, methods=["POST"]),
