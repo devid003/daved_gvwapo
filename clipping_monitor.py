@@ -184,11 +184,21 @@ def _fetch(url: str) -> tuple[str, str]:
             return response.read(4_000_000).decode("utf-8", "replace"), response.geturl()
     except urllib.error.HTTPError as exc:
         if exc.code == 429:
-            try:
-                retry = int(exc.headers.get("Retry-After", "") or 0)
-            except (TypeError, ValueError):
-                retry = 0
-            raise RateLimited(max(POLL_SECONDS, min(MAX_BACKOFF, retry or 1800)), site_asked=bool(retry)) from exc
+            # Honor explicit provider guidance. If none is supplied, use a
+            # conservative cooldown; do not retry rapidly or attempt to evade it.
+            retry_header = (exc.headers.get("Retry-After", "") or "").strip()
+            retry = 0
+            if retry_header:
+                try:
+                    retry = int(retry_header)
+                except (TypeError, ValueError):
+                    try:
+                        from email.utils import parsedate_to_datetime
+                        retry = max(0, int(parsedate_to_datetime(retry_header).timestamp() - time.time()))
+                    except Exception:
+                        retry = 0
+            cooldown = max(POLL_SECONDS, min(MAX_BACKOFF, retry or 1800))
+            raise RateLimited(cooldown, site_asked=bool(retry_header)) from exc
         raise
 
 
@@ -308,11 +318,13 @@ async def monitor(db, bot):
         except asyncio.CancelledError:
             raise
         except RateLimited as exc:
-            backoff = min(MAX_BACKOFF, max(POLL_SECONDS, exc.retry_after, backoff * 2 if backoff else 0))
+            # Escalating cooldown across consecutive 429 responses, capped at 2h.
+            backoff = min(MAX_BACKOFF, max(exc.retry_after, backoff * 2 if backoff else exc.retry_after))
             wait = backoff
-            STATUS.update(last_error=f"{exc}. Waiting {wait // 60} min before trying again.",
-                          rate_limited_until=time.time() + wait)
-            log.warning("CLIPPING hunter rate-limited; next try in %ss", wait)
+            retry_at = time.time() + wait
+            STATUS.update(last_error=f"{exc}. Automatic discovery is paused until the cooldown expires; manual imports remain available.",
+                          rate_limited_until=retry_at, next_poll=retry_at)
+            log.warning("CLIPPING hunter received 429; paused for %ss (no access-bypass attempts)", wait)
         except Exception as exc:
             STATUS["last_error"] = f"{type(exc).__name__}: {str(exc)[:350]}"
             log.exception("CLIPPING hunter check failed")
