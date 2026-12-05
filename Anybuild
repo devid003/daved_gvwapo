@@ -1,0 +1,15 @@
+load("//anybuild/tools:python.bzl", "python_build", "python_config", "python_serve")
+
+config = python_config(
+    schema = 1,
+    commands = {
+        "start": "uvicorn app:app --host 0.0.0.0 --port 8000",
+    },
+    python_main_file = "app.py",
+    python_version = "3.13",
+    uv_version = "0.8.15",
+)
+
+build = python_build(config)
+
+python_serve(config, build, name = "syndicate-dashboard")
