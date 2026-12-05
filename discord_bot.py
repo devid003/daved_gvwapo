@@ -1,5 +1,6 @@
 
 """Discord bot: only works in servers and for members approved in the dashboard."""
+import ssl_certs  # noqa: F401  (must be first: CA certificates for Wasmer)
 import asyncio
 import json
 from datetime import datetime
@@ -18,13 +19,6 @@ from discord import app_commands
 from discord.ext import tasks
 from dotenv import load_dotenv
 
-try:  # Some hosts (Wasmer) ship Python without a CA bundle, so TLS to Discord can't verify.
-    import ssl as _ssl
-    if not os.getenv("SSL_CERT_FILE") and not (_ssl.get_default_verify_paths().cafile or "").strip():
-        import certifi
-        os.environ["SSL_CERT_FILE"] = certifi.where()
-except Exception:
-    pass
 
 import db
 

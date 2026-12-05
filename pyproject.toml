@@ -27,7 +27,7 @@ dependencies = [
 ]
 
 [tool.setuptools]
-py-modules = ["app", "discord_bot", "audioop_fallback"]
+py-modules = ["app", "discord_bot", "audioop_fallback", "ssl_certs"]
 
 [tool.uv]
 # Install only the dependencies; the app runs from its source files, it isn't a package.

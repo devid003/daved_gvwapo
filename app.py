@@ -1,4 +1,5 @@
 """Admin dashboard + Discord bot in ONE process (so one Render service runs both)."""
+import ssl_certs  # noqa: F401  (must be first: CA certificates for Wasmer)
 import asyncio
 import csv
 import datetime as dt
