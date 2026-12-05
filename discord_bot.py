@@ -779,69 +779,46 @@ async def _wait_scheduler():
 
 # ---------- start-up with rate-limit protection ----------
 async def start_with_backoff(token: str):
-    """
-    Like bot.start(), but if Discord answers 429 (shared host IP temporarily
-    blocked), wait and retry instead of crashing. Crashing makes Render restart
-    the app again and again, which makes the block last longer.
-    """
-    delay = 60
+    """Supervise the Discord client: use discord.py's canonical start/login path
+    and retry transient gateway/session/network failures instead of exiting offline."""
+    delay = 30
     while True:
         try:
-            await bot.login(token)
-            break
-        except discord.HTTPException as e:
-            if e.status != 429:
-                raise
-            log.error("Discord temporarily blocked this server's IP (429). "
-                      "Retrying login in %d seconds...", delay)
-            try:
-                await bot.http.close()  # each login attempt opens a new HTTP session; close it so retries don't leak
-            except Exception:
-                pass
-            await asyncio.sleep(delay)
-            delay = min(delay * 2, 1800)   # 1m, 2m, 4m ... max 30m
-    while True:
-        try:
-            await bot.connect(reconnect=True)
-            return
-        except RuntimeError as e:
-            if "session is closed" not in str(e).lower():
-                raise
-            # discord.py's HTTPClient.close() clears its internal session;
-            # login() then creates a fresh aiohttp session. Do NOT replace
-            # bot.http manually: that bypasses Client-owned HTTP state and
-            # can leave the gateway/client using mismatched resources.
-            log.exception("Discord HTTP session closed; reopening the existing HTTP client and reconnecting.")
-            try:
-                await bot.http.close()
-            except Exception:
-                log.debug("HTTP session close during recovery raised", exc_info=True)
-            await asyncio.sleep(delay)
-            delay = min(delay * 2, 1800)
-            while True:
-                try:
-                    await bot.login(token)
-                    break
-                except discord.HTTPException as login_error:
-                    if login_error.status != 429:
-                        raise
-                    log.warning("Discord login recovery was rate-limited; retrying in %ss", delay)
-                    await asyncio.sleep(delay)
-                    delay = min(delay * 2, 1800)
-            continue
+            await bot.start(token, reconnect=True)
+            if bot.is_closed():
+                log.info("Discord client was explicitly closed; supervisor exiting.")
+                return
+            log.warning("Discord start() returned while client is not closed; reconnecting.")
         except discord.PrivilegedIntentsRequired:
-            ic = bot._connection._intents
-            if ic.message_content:
+            intents = bot._connection._intents
+            if intents.message_content:
                 GATE_STATE["content_missing"] = True
-                log.error("Message Content Intent is OFF in the Discord Developer Portal. "
-                          "The link filter cannot read messages until you turn it on. Continuing without it.")
-                ic.message_content = False
-                continue
-            if ic.members:
+                log.error("Message Content Intent disabled in Developer Portal; retrying without it.")
+                intents.message_content = False
+            elif intents.members:
                 GATE_STATE["intent_missing"] = True
-                log.error("Server Members Intent is OFF in the Discord Developer Portal. "
-                          "The join gate cannot see new members until you turn it on. "
-                          "Continuing without it.")
-                ic.members = False
-                continue
+                log.error("Server Members Intent disabled in Developer Portal; retrying without it.")
+                intents.members = False
+            else:
+                raise
+        except discord.LoginFailure:
+            log.exception("Discord rejected the bot token/login. Check DISCORD_TOKEN; will not loop on invalid credentials.")
             raise
+        except discord.HTTPException as exc:
+            if exc.status not in (429, 500, 502, 503, 504):
+                log.exception("Non-retryable Discord HTTP failure (status %s).", exc.status)
+                raise
+            log.warning("Discord HTTP %s during startup/reconnect; retrying in %ss", exc.status, delay)
+        except (RuntimeError, aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
+            if isinstance(exc, RuntimeError) and "session is closed" not in str(exc).lower():
+                raise
+            log.warning("Discord connection/session failure (%s: %s); retrying in %ss",
+                        type(exc).__name__, str(exc)[:180], delay)
+        # discord.py HTTPClient.close() resets its owned session to None;
+        # the next Client.start() -> login() creates a fresh session.
+        try:
+            await bot.http.close()
+        except Exception:
+            log.debug("Closing stale Discord HTTP session raised", exc_info=True)
+        await asyncio.sleep(delay)
+        delay = min(delay * 2, 1800)
