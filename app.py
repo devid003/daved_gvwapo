@@ -90,7 +90,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
         maintenance_on = await run(db.get_setting, "site_maintenance", "0") == "1"
         # Keep only the admin control panel available to authenticated admins.
         admin_paths = {
-            "/", "/login", "/logout", "/bot-config", "/bot-config/save","/usage", "/usage.csv", "/servers/add", "/servers/remove",
+            "/", "/dashboard", "/login", "/logout", "/bot-config", "/bot-config/save","/usage", "/usage.csv", "/servers/add", "/servers/remove",
                      "/tickets", "/tickets/save", "/tickets/ai/save", "/members/set",
                      "/codes", "/codes/new", "/codes/delete", "/codes/panel", "/codes/panel/remove",
                      "/codes/log/save", "/codes/whop-access/save", "/redeem-logcat", "/invites", "/invites/save",
@@ -295,7 +295,7 @@ async def login(request):
             request.session.clear()
             request.session["auth"] = True
             csrf_token(request)
-            return redirect("/")
+            return redirect("/dashboard")
         else:
             FAILS.append(now)
             error, status = "Wrong password.", 401
@@ -1004,7 +1004,7 @@ async def servers_add(request):
     else:
         await run(db.add_server, gid, str(form.get("name", "")).strip()[:200])
         flash(request, f"Server {gid} approved. Invite the bot to it (or, if it's already there, wait ~30 seconds).")
-    return redirect("/")
+    return redirect("/dashboard")
 
 
 async def servers_remove(request):
@@ -1015,7 +1015,7 @@ async def servers_remove(request):
     if gid:
         await run(db.remove_server, gid)
         flash(request, f"Server {gid} removed. The bot will leave it within ~30 seconds.")
-    return redirect("/")
+    return redirect("/dashboard")
 
 
 async def tickets_save(request):
@@ -1103,7 +1103,7 @@ async def members_set(request):
     else:
         await run(db.set_member, uid, status, str(form.get("username", "")).strip()[:200] or None)
         flash(request, f"User {uid}: {status}.")
-    return redirect("/")
+    return redirect("/dashboard")
 
 async def maintenance_toggle(request):
     form, resp = await guarded_post(request)
@@ -1118,7 +1118,7 @@ async def maintenance_toggle(request):
         log.exception("Could not immediately refresh Discord status after maintenance toggle")
     flash(request, "🛠️ Maintenance mode is ON. Member pages are blocked." if enabled
           else "🟢 Maintenance mode is OFF. Member access is restored.")
-    return redirect("/")
+    return redirect("/dashboard")
 
 
 async def image_toggle(request):
@@ -1129,7 +1129,7 @@ async def image_toggle(request):
     discord_bot.IMAGE_STATE["enabled"] = enabled
     await run(db.set_setting, "image_enabled", "1" if enabled else "0")
     flash(request, "🟢 Image generation turned ON." if enabled else "🔴 Image generation turned OFF.")
-    return redirect("/")
+    return redirect("/dashboard")
 
 
 # ---------- upload-time reports ----------
@@ -2724,7 +2724,7 @@ async def website_accounts_page(request):
         discord_id = str(u.discord_user_id or "")
         rows.append(f"<tr><td>{html_escape(str(u.username))}</td><td>{discord}<br><small>{html_escape(discord_id)}</small></td><td>{html_escape(created)}</td><td>{html_escape(reset_at)}</td><td>Stored as secure hash — not viewable</td><td>{'Active' if u.active else 'Disabled'}</td></tr>")
     table = "".join(rows) or '<tr><td colspan="6">No website accounts registered yet.</td></tr>'
-    html = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Website Accounts</title><style>body{{font:15px system-ui;background:#10141b;color:#e6e9ef;margin:30px auto;padding:20px;max-width:1200px}}a{{color:#9bb0ff}}table{{width:100%;border-collapse:collapse;background:#171c25}}th,td{{padding:12px;border:1px solid #303746;text-align:left;overflow-wrap:anywhere}}th{{background:#232a36}}small{{opacity:.7}}.note{{padding:14px;background:#232a36;border-radius:8px;margin:16px 0}}</style></head><body><h1>Website Accounts</h1><p>Registered website users, linked Discord identities, creation timestamps, and last reset times.</p><div class="note"><b>Password visibility:</b> Existing passwords cannot be displayed. The website stores password hashes, not recoverable plaintext passwords. Use a password-reset flow to issue a new credential rather than exposing passwords.</div><p><b>Total accounts:</b> {len(users)}</p><table><thead><tr><th>Website username</th><th>Discord identity</th><th>Registered at ({html_escape(TZ_LABEL)})</th><th>Last device reset</th><th>Password</th><th>Status</th></tr></thead><tbody>{table}</tbody></table><p><a href="/">Back to dashboard</a></p></body></html>"""
+    html = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Website Accounts</title><style>body{{font:15px system-ui;background:#10141b;color:#e6e9ef;margin:30px auto;padding:20px;max-width:1200px}}a{{color:#9bb0ff}}table{{width:100%;border-collapse:collapse;background:#171c25}}th,td{{padding:12px;border:1px solid #303746;text-align:left;overflow-wrap:anywhere}}th{{background:#232a36}}small{{opacity:.7}}.note{{padding:14px;background:#232a36;border-radius:8px;margin:16px 0}}</style></head><body><h1>Website Accounts</h1><p>Registered website users, linked Discord identities, creation timestamps, and last reset times.</p><div class="note"><b>Password visibility:</b> Existing passwords cannot be displayed. The website stores password hashes, not recoverable plaintext passwords. Use a password-reset flow to issue a new credential rather than exposing passwords.</div><p><b>Total accounts:</b> {len(users)}</p><table><thead><tr><th>Website username</th><th>Discord identity</th><th>Registered at ({html_escape(TZ_LABEL)})</th><th>Last device reset</th><th>Password</th><th>Status</th></tr></thead><tbody>{table}</tbody></table><p><a href="/dashboard">Back to dashboard</a></p></body></html>"""
     return HTMLResponse(html)
 
 
@@ -5887,7 +5887,7 @@ async def partnership_dashboard(request):
         return redirect("/login")
     saved = (await run(db.get_setting, "partnership_channel_id", "") or "")
     csrf = csrf_token(request)
-    return HTMLResponse(f"""<!doctype html><html><head><meta charset="utf-8"><title>Partnership Panel</title><style>body{{font:16px system-ui;background:#10131a;color:#f3f4f6;max-width:720px;margin:50px auto;padding:24px}}input,button{{padding:12px;border-radius:8px;margin:8px 0;width:100%;box-sizing:border-box}}input{{background:#202633;color:white;border:1px solid #4b5563}}button{{background:#5865f2;color:white;border:0;font-weight:700;cursor:pointer}}a{{color:#9caeff}}</style></head><body><h1>Partnership Panel</h1><p>Set the Discord channel and publish the application panel directly from this dashboard.</p><form method="post" action="/partnership/publish"><input type="hidden" name="csrf" value="{html_escape(csrf)}"><label>Partnership Channel ID</label><input name="channel_id" required pattern="[0-9]{{15,20}}" value="{html_escape(saved)}" placeholder="Discord channel ID"><button type="submit">Save Channel &amp; Publish Panel</button></form><p><a href="/">Back to Dashboard</a></p></body></html>""")
+    return HTMLResponse(f"""<!doctype html><html><head><meta charset="utf-8"><title>Partnership Panel</title><style>body{{font:16px system-ui;background:#10131a;color:#f3f4f6;max-width:720px;margin:50px auto;padding:24px}}input,button{{padding:12px;border-radius:8px;margin:8px 0;width:100%;box-sizing:border-box}}input{{background:#202633;color:white;border:1px solid #4b5563}}button{{background:#5865f2;color:white;border:0;font-weight:700;cursor:pointer}}a{{color:#9caeff}}</style></head><body><h1>Partnership Panel</h1><p>Set the Discord channel and publish the application panel directly from this dashboard.</p><form method="post" action="/partnership/publish"><input type="hidden" name="csrf" value="{html_escape(csrf)}"><label>Partnership Channel ID</label><input name="channel_id" required pattern="[0-9]{{15,20}}" value="{html_escape(saved)}" placeholder="Discord channel ID"><button type="submit">Save Channel &amp; Publish Panel</button></form><p><a href="/dashboard">Back to Dashboard</a></p></body></html>""")
 
 async def partnership_publish(request):
     form, resp = await guarded_post(request)
@@ -6294,7 +6294,7 @@ async def clipping_campaigns_page(request):
     error = "<p class='err'>" + html_escape(str(status.get("last_error") or "")) + "</p>" if status.get("last_error") else ""
     body = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CLIPPING.NET Campaign Monitor</title><style>
     body{{font:15px/1.5 system-ui;background:#10141b;color:#e6e9ef;max-width:1100px;margin:32px auto;padding:18px}}.panel{{background:#171c25;border:1px solid #2a3241;border-radius:12px;padding:20px;margin:16px 0}}input,button{{padding:11px;border-radius:8px;border:1px solid #354052;background:#111722;color:#eee}}button{{background:#5865f2;cursor:pointer;font-weight:700}}a{{color:#9fb2ff}}table{{width:100%;border-collapse:collapse}}td,th{{padding:10px;border-bottom:1px solid #2a3241;text-align:left}}.muted{{color:#a0a9b8}}.btn{{padding:5px 10px;border:1px solid #354052;border-radius:7px;text-decoration:none}}.err{{color:#ff8b8b}}@media(max-width:700px){{body{{margin:12px;padding:10px}}.scroll{{overflow-x:auto}}table{{min-width:700px}}}}</style></head><body>
-    <p><a href="/">← Dashboard</a></p><h1>CLIPPING.NET Campaign Monitor</h1><p class="muted">Campaign hunter. Reads the public discover page once every {clipping_monitor.POLL_SECONDS // 60} minutes (one request per check) and posts new campaigns to Discord.</p>
+    <p><a href="/dashboard">← Dashboard</a></p><h1>CLIPPING.NET Campaign Monitor</h1><p class="muted">Campaign hunter. Reads the public discover page once every {clipping_monitor.POLL_SECONDS // 60} minutes (one request per check) and posts new campaigns to Discord.</p>
     <section class="panel"><h2>Monitor diagnostics</h2><p>Task: <b>{'Running' if status.get('running') else 'Starting'}</b> · Public campaigns found: <b>{int(status.get('campaign_count',0))}</b> · Alerts sent this process: <b>{int(status.get('sent_count',0))}</b></p>
     <p>Last check: {html_escape(_when(status.get('last_poll')))}<br>Last successful check: {html_escape(_when(status.get('last_success')))}<br>Next check: {html_escape(_when(status.get('next_poll')))}<br>Source: <a href="{html_escape(str(status.get('source') or ''), quote=True)}" target="_blank" rel="noopener">{html_escape(str(status.get('source') or ''))}</a></p>{error}
     <form method="post" action="/clipping-alerts/save"><input type="hidden" name="csrf" value="{html_escape(csrf)}"><label>Discord alert channel ID (paste copied ID)&nbsp; <input name="channel_id" inputmode="numeric" pattern="[0-9]{{15,20}}" value="{html_escape(str(channel))}" placeholder="Paste channel ID from Discord" required></label> <button>Save channel</button></form>
@@ -6373,6 +6373,7 @@ async def lifespan(app):
 app = Starlette(
     routes=[
         Route("/", index),
+        Route("/dashboard", index),
         Route("/bot-config", bot_config_page),
         Route("/bot-config/save", bot_config_save, methods=["POST"]),
         Route("/whop-campaigns", whop_campaigns_page),

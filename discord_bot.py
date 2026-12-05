@@ -794,6 +794,10 @@ async def start_with_backoff(token: str):
                 raise
             log.error("Discord temporarily blocked this server's IP (429). "
                       "Retrying login in %d seconds...", delay)
+            try:
+                await bot.http.close()  # each login attempt opens a new HTTP session; close it so retries don't leak
+            except Exception:
+                pass
             await asyncio.sleep(delay)
             delay = min(delay * 2, 1800)   # 1m, 2m, 4m ... max 30m
     while True:
