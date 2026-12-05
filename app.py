@@ -5213,24 +5213,19 @@ async def device_reset_send_code(request):
         flash(request, "That member doesn't have website prompt access, so no reset code was sent.")
         return redirect(back)
     username = await run(db.resolve_web_user_for_discord, uid, (req.discord_name if req else ""))
-    if username:
-        remaining = await run(db.device_reset_cooldown_seconds, username, 17)
-        if remaining:
-            total_minutes = (remaining + 59) // 60
-            hours, minutes = divmod(total_minutes, 60)
-            flash(request, f"A code can't be redeemed yet ({hours}h {minutes}m left in the member's 17-hour wait). "
-                           "Use Reset now instead: admin resets have no cooldown.")
-            return redirect(back)
+    if not username:
+        flash(request, "No website account is linked to that Discord ID. Link the account first.")
+        return redirect(back)
     b = discord_bot.bot
     if not b.is_ready():
         flash(request, "The bot isn't connected to Discord yet. Try again in a moment.")
         return redirect(back)
-    code = await run(devreset.create_reset_code_sync, gid, uid)
+    code = await run(devreset.create_admin_reset_code_sync, gid, uid)
     try:
         u = b.get_user(uid) or await b.fetch_user(uid)
         e = discord.Embed(title="Your device-reset code", color=0x2747C7,
                           description=f"**{code}**\n\nGo to the **Device Reset** panel, tap **Redeem reset code**, "
-                                      "and enter this. It expires in 15 minutes and works once.")
+                                      "and enter this. It expires in 15 minutes, works once, and is an owner-issued unlimited reset (bypasses the 17-hour cooldown).")
         e.set_author(name="$yndicate Device Reset")
         await u.send(embed=e)
     except discord.Forbidden:
@@ -5241,7 +5236,7 @@ async def device_reset_send_code(request):
         return redirect(back)
     if rid:
         await run(db.set_device_reset_request_status, rid, "code_sent")
-    flash(request, "Reset code sent by DM. It expires in 15 minutes.")
+    flash(request, "Owner-issued unlimited reset code sent by DM. It expires in 15 minutes, works once, and bypasses the member cooldown.")
     return redirect(back)
 
 
