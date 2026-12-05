@@ -224,17 +224,46 @@ async def _upsert(gid: int, ch, *, offline: bool = False) -> None:
         try:
             files = [discord.File(io.BytesIO(img), "ping.png")] if img else []
             await msg.edit(embed=embed, attachments=files)
+        except discord.NotFound:
+            msg = None  # deleted between fetch and edit: post a fresh one below
+        except discord.HTTPException as ex:
+            # Rate limit or a temporary error: keep the existing message and try next time.
+            # Posting a new one here is what made status messages pile up.
+            log.warning("Status edit failed in %s (%s); will retry next refresh", gid, ex)
             return
-        except discord.HTTPException:
-            pass
+        if msg is not None:
+            await _remove_duplicates(ch, msg.id)
+            return
     try:
         if img:
             sent = await ch.send(embed=embed, file=discord.File(io.BytesIO(img), "ping.png"))
         else:
             sent = await ch.send(embed=embed)
         await run(db.set_setting, _s("health_msg", gid), str(sent.id))
+        await _remove_duplicates(ch, sent.id)
     except discord.HTTPException as ex:
         log.warning("Status post failed in %s: %s", gid, ex)
+
+
+_cleaned: set[int] = set()  # channels already swept since this boot
+
+
+async def _remove_duplicates(ch, keep_id: int) -> None:
+    """Delete the bot's older 'Bot status' posts in this channel, keeping keep_id. Once per boot."""
+    if ch.id in _cleaned:
+        return
+    _cleaned.add(ch.id)
+    try:
+        async for m in ch.history(limit=100):
+            if (m.id != keep_id and bot.user and m.author.id == bot.user.id and m.embeds
+                    and "Bot status" in (m.embeds[0].title or "")):
+                try:
+                    await m.delete()
+                    await asyncio.sleep(1)  # stay well under Discord's delete rate limit
+                except discord.HTTPException:
+                    pass
+    except discord.HTTPException as ex:
+        log.warning("Could not clean old status posts in %s: %s", ch.id, ex)
 
 
 async def _targets():
@@ -277,8 +306,11 @@ async def tick() -> None:
     targets = await _targets()
     for gid, ch in targets:
         try:
-            # Force an immediate edit/post on every heartbeat so the maintenance
-            # state cannot remain stale after the dashboard toggle.
+            # Refresh on the owner's interval, or right away when the state changes
+            # (e.g. maintenance toggled). Editing every 5s got rate-limited by Discord.
+            last_state = await run(db.get_setting, _s("health_last_state", gid), "")
+            if last_state == current_state and not await run(_due, gid):
+                continue
             await _upsert(gid, ch)
             await run(db.set_setting, _s("health_last", gid), str(time.time()))
             await run(db.set_setting, _s("health_last_state", gid), current_state)
