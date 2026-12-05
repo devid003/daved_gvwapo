@@ -882,8 +882,19 @@ async def start_with_backoff(token: str = ""):
                 log.error("Discord refused the requested gateway intents; retrying in %ss", delay)
         except discord.LoginFailure:
             TOKEN_STATE["rejected"] = True
-            log.error("Discord rejected the bot token (from %s). Waiting for a new token on the dashboard.", source)
+            log.error("Discord rejected the bot token (from %s).", source)
             await _prepare_retry()
+            # A dashboard token save can close the in-flight login. If that
+            # interruption surfaces as LoginFailure, don't sleep for an hour:
+            # immediately read the newly persisted token and retry it.
+            if _RESTART["requested"] or _TOKEN_WAKE.is_set():
+                _RESTART["requested"] = False
+                _TOKEN_WAKE.clear()
+                TOKEN_STATE["rejected"] = False
+                delay = 30
+                log.info("Token changed during login; retrying with the latest dashboard token.")
+                continue
+            log.error("Discord rejected the configured token. Save a freshly reset token on the dashboard to retry.")
             await _sleep_or_token_change(3600)
             _RESTART["requested"] = False
             delay = 30
