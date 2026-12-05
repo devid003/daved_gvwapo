@@ -1339,6 +1339,22 @@ def device_reset(username: str) -> None:
             d.last_reset_at = now
 
 
+def admin_device_reset(username: str) -> None:
+    """Admin override: clear the device lock and remove cooldown, without starting a member cooldown."""
+    username = (username or "").strip()[:40]
+    if not username:
+        return
+    with Session.begin() as s:
+        dev = s.scalars(select(MemberDevice).where(MemberDevice.username == username)).first()
+        if dev is None:
+            dev = MemberDevice(username=username, user_id=0, token_hash="", label="",
+                              blocked=0, blocked_label="", blocked_at=None, last_reset_at=None)
+            s.add(dev)
+        else:
+            dev.token_hash, dev.label, dev.blocked, dev.blocked_label, dev.blocked_at = "", "", 0, "", None
+            dev.last_reset_at = None
+
+
 def device_last_reset_at(username: str):
     """Return the timestamp of the latest successful reset for this member."""
     with Session() as s:
