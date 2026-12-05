@@ -18,7 +18,6 @@ import discord
 import db
 
 log = logging.getLogger("vyro_relay")
-SOURCE_KEY = "vyro_source_channel_id"
 DEST_KEY = "vyro_dest_channel_id"
 SEEN_KEY = "vyro_relay_seen"
 HISTORY_KEY = "vyro_relay_history"
@@ -174,9 +173,6 @@ async def send(bot, c: dict, test: bool = False) -> bool:
 
 async def handle(message, bot) -> None:
     """Called for webhook messages. Relays it if it's a Vyro campaign in the configured source channel."""
-    src = str(await asyncio.to_thread(db.get_setting, SOURCE_KEY, "") or "").strip()
-    if not src.isdigit() or message.channel.id != int(src):
-        return
     text, link = message_text(message)
     c = parse(text, link)
     if c is None:
