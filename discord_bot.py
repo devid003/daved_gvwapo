@@ -815,12 +815,21 @@ async def _wait_scheduler():
 
 # ---------- start-up with rate-limit protection ----------
 async def _prepare_retry() -> None:
+    """Dispose of the failed login's HTTP session and reset discord.py state.
+
+    Client.close() is not sufficient after a failed static_login: the client may
+    not be marked closed even though its aiohttp session is. Client.clear()
+    resets the connection caches and lets HTTPClient.clear replace a closed
+    session with MISSING so the next login creates a fresh ClientSession.
+    """
     try:
-        await bot.http.close()  # every login opens a fresh HTTP session; close the old one
+        await bot.http.close()
     except Exception:
         log.debug("Closing stale Discord HTTP session raised", exc_info=True)
-    if bot.is_closed():
-        bot.clear()  # discord.py's supported way to re-open a closed client
+    try:
+        bot.clear()
+    except Exception:
+        log.exception("Could not reset Discord client state after failed connection")
 
 
 async def _sleep_or_token_change(seconds: float) -> bool:
@@ -880,7 +889,20 @@ async def start_with_backoff(token: str = ""):
             delay = 30
             continue
         except discord.HTTPException as exc:
-            log.warning("Discord HTTP %s during startup/reconnect; retrying in %ss", exc.status, delay)
+            retry_delay = delay
+            if exc.status == 429:
+                # Respect Discord's rate-limit response; avoid repeatedly attempting
+                # static_login while the API is still blocking this bot.
+                headers = getattr(getattr(exc, "response", None), "headers", {}) or {}
+                raw_wait = headers.get("Retry-After") or headers.get("X-RateLimit-Reset-After")
+                try:
+                    retry_delay = max(30, min(900, int(float(raw_wait) + 2))) if raw_wait else max(60, delay)
+                except (TypeError, ValueError):
+                    retry_delay = max(60, delay)
+                log.warning("Discord API rate-limited login (429); fresh session will be created and retry in %ss", retry_delay)
+            else:
+                log.warning("Discord HTTP %s during startup/reconnect; retrying in %ss", exc.status, retry_delay)
+            delay = retry_delay
         except Exception as exc:
             log.warning("Discord connection failure (%s: %s); retrying in %ss",
                         type(exc).__name__, str(exc)[:180], delay)
