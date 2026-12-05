@@ -375,6 +375,7 @@ async def index(request):
         "name": str(b.user) if b.user else "not connected",
         "guilds": len(b.guilds) if ready else 0,
         "ping": round(b.latency * 1000) if ready and b.latency == b.latency else None,
+        "reason": "" if ready else await run(discord_bot.connection_reason),
     }
     members = data["members"]
     ticket_servers = data["servers"]
@@ -472,6 +473,10 @@ async def bot_token_save(request):
     form, resp = await guarded_post(request)
     if resp:
         return resp
+    if str(form.get("action", "")) == "retry":
+        flash(request, "Trying to connect to Discord now. If Discord is still blocking the server, it will wait again.")
+        await discord_bot.request_token_reconnect()
+        return redirect("/dashboard#bot-token")
     if str(form.get("action", "")) == "remove":
         await run(db.set_setting, discord_bot.TOKEN_SETTING, "")
         flash(request, "Saved token removed. The bot now uses DISCORD_TOKEN from Render." if discord_bot.TOKEN

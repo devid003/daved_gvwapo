@@ -23,7 +23,7 @@
 
 <div class="strip">
   <div><div class="v row" style="gap:8px"><span class="dot {{ 'on' if bot.online }}" id="ov-dot"></span><span id="ov-online">{{ 'Online' if bot.online else 'Offline' }}</span></div>
-       <div class="k">{% if bot.online %}{{ bot.guilds }} server{{ '' if bot.guilds == 1 else 's' }}{% if bot.ping is not none %}, {{ bot.ping }} ms{% endif %}{% else %}Waiting to connect{% endif %}</div></div>
+       <div class="k">{% if bot.online %}{{ bot.guilds }} server{{ '' if bot.guilds == 1 else 's' }}{% if bot.ping is not none %}, {{ bot.ping }} ms{% endif %}{% else %}{{ bot.reason or 'Waiting to connect' }}{% endif %}</div></div>
   <div><div class="v" id="ov-servers">{{ servers|length }}</div><div class="k">Approved servers</div></div>
   <div><div class="v" id="ov-regs">{{ regs_total }}{% if regs_pending %} <span style="font-size:14px;color:var(--warn)">+{{ regs_pending }}</span>{% endif %}</div><div class="k">Registered users</div></div>
   <div><div class="v" id="ov-prompts">{{ prompts_total }}</div><div class="k">Prompts sent</div></div>
@@ -43,6 +43,13 @@
       <label class="field" style="margin:0">New bot token<input type="password" name="token" autocomplete="off" spellcheck="false" placeholder="Paste the token from the Developer Portal" required></label>
       <button class="btn primary">Save &amp; reconnect</button>
     </form>
+    {% if not bot.online and token_info.source != 'none' %}
+    <form method="post" action="/bot-token/save" style="margin:10px 0 0">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="retry">
+      <button class="btn">Try connecting now</button>
+      <span class="muted small">{{ bot.reason }}. Only retry if you think the block has lifted: each attempt during a block can make it last longer.</span>
+    </form>
+    {% endif %}
     {% if token_info.source == 'dashboard' %}
     <form method="post" action="/bot-token/save" style="margin:10px 0 0" onsubmit="return confirm('Remove the saved token? The bot will fall back to DISCORD_TOKEN on Render, if there is one.')">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="remove">

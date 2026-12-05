@@ -1,6 +1,8 @@
 
 """Discord bot: only works in servers and for members approved in the dashboard."""
 import asyncio
+import json
+from datetime import datetime
 import base64
 import io
 import logging
@@ -38,6 +40,42 @@ def current_token() -> tuple:
     if TOKEN:
         return TOKEN, "render"
     return "", "none"
+
+
+LOGIN_BLOCK_KEY = "discord_login_block"  # {"until": unix time, "delay": seconds}; survives redeploys
+
+
+def _login_block() -> dict:
+    try:
+        v = json.loads(db.get_setting(LOGIN_BLOCK_KEY, "") or "{}")
+        return v if isinstance(v, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_login_block(until: float, delay: int) -> None:
+    try:
+        db.set_setting(LOGIN_BLOCK_KEY, json.dumps({"until": until, "delay": delay}))
+    except Exception:
+        log.exception("Could not save the Discord login block time")
+
+
+def connection_reason() -> str:
+    """Plain-language reason the bot isn't connected, for the dashboard."""
+    tok, _src = current_token()
+    if not tok:
+        return "No bot token set"
+    if TOKEN_STATE.get("rejected"):
+        return "Discord rejected the token"
+    until = float(_login_block().get("until") or 0)
+    if until > time.time():
+        try:
+            from zoneinfo import ZoneInfo
+            when = datetime.fromtimestamp(until, tz=ZoneInfo(os.getenv("DISPLAY_TZ", "Asia/Manila"))).strftime("%I:%M %p").lstrip("0")
+        except Exception:
+            when = f"in {int((until - time.time()) // 60)} min"
+        return f"Discord is blocking this server · next try {when}"
+    return "Connecting to Discord…"
 
 
 async def request_token_reconnect() -> None:
@@ -173,6 +211,11 @@ class ImageBot(discord.Client):
 
     async def on_ready(self):
         log.info("Bot logged in as %s", self.user)
+        TOKEN_STATE["rejected"] = False
+        try:
+            await asyncio.to_thread(db.set_setting, LOGIN_BLOCK_KEY, "")
+        except Exception:
+            log.exception("Could not clear the saved Discord login block")
         try:
             import prompt_commands
             await prompt_commands.remove_legacy_prompt_panels()
@@ -848,6 +891,7 @@ async def start_with_backoff(token: str = ""):
     and reconnects immediately when a new token is saved on the dashboard. Never exits on its own
     unless the client is shut down."""
     delay = 30
+    force_attempt = False
     while True:
         tok, source = await asyncio.to_thread(current_token)
         if not tok and token:
@@ -858,6 +902,16 @@ async def start_with_backoff(token: str = ""):
             await _sleep_or_token_change(3600)
             _RESTART["requested"] = False
             continue
+        block = await asyncio.to_thread(_login_block)
+        wait_left = float(block.get("until") or 0) - time.time()
+        if wait_left > 1 and not force_attempt:
+            # Discord blocked this server's IP earlier (maybe before a redeploy). Logging in again
+            # before the block ends only extends it, so wait it out (a token save still forces a try).
+            log.warning("Discord is blocking this server's IP; next login attempt in %ss.", int(wait_left))
+            force_attempt = await _sleep_or_token_change(wait_left)
+            _RESTART["requested"] = False
+            continue
+        force_attempt = False
         if bot.is_closed():
             bot.clear()  # a token save may have closed the client while we were waiting
         attempt_started = time.monotonic()
@@ -902,15 +956,18 @@ async def start_with_backoff(token: str = ""):
         except discord.HTTPException as exc:
             retry_delay = delay
             if exc.status == 429:
-                # Respect Discord's rate-limit response; avoid repeatedly attempting
-                # static_login while the API is still blocking this bot.
                 headers = getattr(getattr(exc, "response", None), "headers", {}) or {}
                 raw_wait = headers.get("Retry-After") or headers.get("X-RateLimit-Reset-After")
+                previous = int((await asyncio.to_thread(_login_block)).get("delay") or 0)
                 try:
-                    retry_delay = max(30, min(900, int(float(raw_wait) + 2))) if raw_wait else max(60, delay)
+                    asked = int(float(raw_wait) + 2) if raw_wait else 0
                 except (TypeError, ValueError):
-                    retry_delay = max(60, delay)
-                log.warning("Discord API rate-limited login (429); fresh session will be created and retry in %ss", retry_delay)
+                    asked = 0
+                # Wait what Discord asks for; otherwise double the last wait (60s up to 2h).
+                retry_delay = min(7200, max(60, asked, previous * 2 if previous else delay))
+                await asyncio.to_thread(_save_login_block, time.time() + retry_delay, retry_delay)
+                log.warning("Discord is blocking this server's IP (429). Next login attempt in %ss "
+                            "(saved, so redeploys wait too).", retry_delay)
             else:
                 log.warning("Discord HTTP %s during startup/reconnect; retrying in %ss", exc.status, retry_delay)
             delay = retry_delay
