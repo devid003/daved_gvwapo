@@ -46,17 +46,26 @@ def current_token() -> tuple:
 LOGIN_BLOCK_KEY = "discord_login_block"  # {"until": unix time, "delay": seconds}; survives redeploys
 
 
+# Discord blocks by IP address, so a block hit on Render says nothing about another
+# host (e.g. Wasmer) sharing the same database. Each host only obeys its own blocks.
+HOST_NAME = "render" if os.getenv("RENDER") else "other"
+
+
 def _login_block() -> dict:
     try:
         v = json.loads(db.get_setting(LOGIN_BLOCK_KEY, "") or "{}")
-        return v if isinstance(v, dict) else {}
+        if not isinstance(v, dict):
+            return {}
+        if v and v.get("host", "render") != HOST_NAME:  # older records were all saved on Render
+            return {}
+        return v
     except Exception:
         return {}
 
 
 def _save_login_block(until: float, delay: int, asked: bool = False) -> None:
     try:
-        db.set_setting(LOGIN_BLOCK_KEY, json.dumps({"until": until, "delay": delay, "asked": asked}))
+        db.set_setting(LOGIN_BLOCK_KEY, json.dumps({"until": until, "delay": delay, "asked": asked, "host": HOST_NAME}))
     except Exception:
         log.exception("Could not save the Discord login block time")
 
