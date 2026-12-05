@@ -213,6 +213,65 @@ GATE_STATE = {"intent_missing": False, "content_missing": False}
 # Other modules (e.g. upload_reports) add start-up functions here
 EXTRA_SETUP: list = []
 
+# ---------- "The application did not respond" safety net ----------
+# Discord gives a command/button 3 seconds to answer. On a slow host or database some handlers
+# take longer, so after AUTO_DEFER_AFTER seconds we tell Discord "working on it" (defer), and
+# make the handler's later reply go through as a follow-up instead of failing.
+AUTO_DEFER_AFTER = 2.4
+
+_orig_send_message = discord.InteractionResponse.send_message
+_orig_edit_message = discord.InteractionResponse.edit_message
+_orig_defer = discord.InteractionResponse.defer
+
+
+async def _send_message_safe(self, *args, **kwargs):
+    if self.is_done():
+        kwargs.pop("delete_after", None)
+        return await self._parent.followup.send(*args, **kwargs)
+    return await _orig_send_message(self, *args, **kwargs)
+
+
+async def _edit_message_safe(self, *args, **kwargs):
+    if self.is_done():
+        kwargs.pop("delete_after", None)
+        return await self._parent.edit_original_response(*args, **kwargs)
+    return await _orig_edit_message(self, *args, **kwargs)
+
+
+async def _defer_safe(self, *args, **kwargs):
+    if self.is_done():
+        return None
+    return await _orig_defer(self, *args, **kwargs)
+
+
+discord.InteractionResponse.send_message = _send_message_safe
+discord.InteractionResponse.edit_message = _edit_message_safe
+discord.InteractionResponse.defer = _defer_safe
+
+
+async def _auto_defer(interaction: discord.Interaction) -> None:
+    await asyncio.sleep(AUTO_DEFER_AFTER)
+    if interaction.response.is_done() or interaction.is_expired():
+        return
+    try:
+        if interaction.type == discord.InteractionType.application_command:
+            await _orig_defer(interaction.response, ephemeral=True, thinking=True)
+        elif interaction.type in (discord.InteractionType.component, discord.InteractionType.modal_submit):
+            await _orig_defer(interaction.response)  # keeps the message as is; the reply follows
+        else:
+            return
+        log.info("Auto-deferred slow interaction %s (%s)", interaction.id,
+                 (interaction.data or {}).get("name") or (interaction.data or {}).get("custom_id"))
+    except (discord.InteractionResponded, discord.HTTPException):
+        pass
+
+
+async def _watch_interaction(interaction: discord.Interaction) -> None:
+    if interaction.type in (discord.InteractionType.application_command, discord.InteractionType.component,
+                            discord.InteractionType.modal_submit):
+        asyncio.create_task(_auto_defer(interaction))
+
+
 HEARTBEAT_KEY = "bot_heartbeat"  # lets a website running in another process show this bot's status
 
 
@@ -354,6 +413,16 @@ class ImageBot(discord.Client):
 
 
 
+_orig_dispatch = ImageBot.dispatch
+
+
+def _dispatch_with_watch(self, event_name, /, *args, **kwargs):
+    if event_name == "interaction" and args:
+        asyncio.create_task(_watch_interaction(args[0]))  # auto-defer safety net
+    return _orig_dispatch(self, event_name, *args, **kwargs)
+
+
+ImageBot.dispatch = _dispatch_with_watch
 bot = ImageBot()
 synced: set[int] = set()
 
