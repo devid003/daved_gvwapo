@@ -23,6 +23,8 @@ BASE = "https://clipping.net"
 DISCOVER = "https://clipping.net/c/discover"
 STATUS = {"running": False, "last_poll": None, "last_success": None,
           "campaign_count": 0, "sent_count": 0, "last_error": "Monitor not started."}
+_RATE_LIMIT_UNTIL = 0.0
+_RATE_LIMIT_DELAY = 900  # conservative 15-minute cooldown when provider omits Retry-After
 
 
 class _TextParser(HTMLParser):
@@ -49,12 +51,28 @@ class _TextParser(HTMLParser):
 
 def _fetch(url):
     import urllib.request
+    import urllib.error
+    global _RATE_LIMIT_UNTIL
+    now = time.time()
+    if now < _RATE_LIMIT_UNTIL:
+        raise RuntimeError(f"CLIPPING.NET rate-limit cooldown active for {int(_RATE_LIMIT_UNTIL-now)}s")
     req = urllib.request.Request(url, headers={
         "User-Agent": "SyndicateCampaignMonitor/1.0 (+public listing monitor)",
         "Accept": "text/html,application/xhtml+xml",
     })
-    with urllib.request.urlopen(req, timeout=22) as response:
-        return response.read(3_000_000).decode("utf-8", "replace")
+    try:
+        with urllib.request.urlopen(req, timeout=22) as response:
+            return response.read(3_000_000).decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 429:
+            retry = exc.headers.get("Retry-After", "")
+            try:
+                delay = max(300, min(3600, int(retry)))
+            except (TypeError, ValueError):
+                delay = _RATE_LIMIT_DELAY
+            _RATE_LIMIT_UNTIL = time.time() + delay
+            log.warning("CLIPPING.NET returned HTTP 429; backing off for %d seconds (Retry-After=%r)", delay, retry)
+        raise
 
 
 def _parse_html(source):
@@ -255,4 +273,7 @@ async def monitor(db, bot):
         except Exception as exc:
             STATUS["last_error"] = f"{type(exc).__name__}: {str(exc)[:350]}"
             log.exception("CLIPPING campaign monitor cycle failed")
+            # Don't repeatedly hit a source that has explicitly rate-limited us.
+            if time.time() < _RATE_LIMIT_UNTIL:
+                interval = max(interval, int(_RATE_LIMIT_UNTIL - time.time()) + 30)
         await asyncio.sleep(interval)
