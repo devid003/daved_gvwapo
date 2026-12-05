@@ -218,6 +218,15 @@ async def monitor(db, bot):
                     except Exception:
                         channel = None
             campaigns = await _get_campaigns()
+            # Current public snapshot, ordered by disclosed budget then reward, descending.
+            def _amount(value):
+                m = re.search(r"\$\s*([\d,]+(?:\.\d+)?)", str(value or ""))
+                return float(m.group(1).replace(",", "")) if m else -1.0
+            def _rate(value):
+                m = re.search(r"\$\s*([\d,]+(?:\.\d+)?)\s*/\s*1K", str(value or ""), re.I)
+                return float(m.group(1).replace(",", "")) if m else -1.0
+            campaigns.sort(key=lambda c: (_amount(c.get("budget")), _rate(c.get("reward"))), reverse=True)
+            await asyncio.to_thread(db.set_setting, "clipping_campaign_snapshot", json.dumps(campaigns[:100], ensure_ascii=False))
             STATUS.update(last_success=time.time(), campaign_count=len(campaigns), last_error="")
             fresh = [c for c in campaigns if c["id"] not in known]
             # First successful run establishes a baseline, preventing a flood of old listings.
