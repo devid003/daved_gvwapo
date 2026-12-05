@@ -43,7 +43,7 @@
       <label class="field" style="margin:0">New bot token<input type="password" name="token" autocomplete="off" spellcheck="false" placeholder="Paste the token from the Developer Portal" required></label>
       <button class="btn primary">Save &amp; reconnect</button>
     </form>
-    {% if not bot.online and token_info.source != 'none' %}
+    {% if not bot.online and token_info.source != 'none' and not bot.discord_wait %}
     <form method="post" action="/bot-token/save" style="margin:10px 0 0">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="retry">
       <button class="btn">Try connecting now</button>

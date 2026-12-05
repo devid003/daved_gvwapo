@@ -376,6 +376,7 @@ async def index(request):
         "guilds": len(b.guilds) if ready else 0,
         "ping": round(b.latency * 1000) if ready and b.latency == b.latency else None,
         "reason": "" if ready else await run(discord_bot.connection_reason),
+        "discord_wait": 0 if ready else await run(discord_bot.discord_wait_active),
     }
     members = data["members"]
     ticket_servers = data["servers"]
@@ -474,8 +475,11 @@ async def bot_token_save(request):
     if resp:
         return resp
     if str(form.get("action", "")) == "retry":
-        flash(request, "Trying to connect to Discord now. If Discord is still blocking the server, it will wait again.")
-        await discord_bot.request_token_reconnect()
+        if await discord_bot.request_token_reconnect():
+            flash(request, "Trying to connect to Discord now.")
+        else:
+            flash(request, "Discord asked this server to wait before logging in again, so the bot won't knock early "
+                           f"(that only extends the block). {await run(discord_bot.connection_reason)}; it reconnects by itself then.")
         return redirect("/dashboard#bot-token")
     if str(form.get("action", "")) == "remove":
         await run(db.set_setting, discord_bot.TOKEN_SETTING, "")
@@ -490,7 +494,12 @@ async def bot_token_save(request):
                            "application, go to Bot, press Reset Token, and copy the whole token.")
             return redirect("/dashboard#bot-token")
         await run(db.set_setting, discord_bot.TOKEN_SETTING, token)
-        flash(request, "Token saved. The bot is reconnecting with it now.")
+        if await discord_bot.request_token_reconnect():
+            flash(request, "Token saved. The bot is reconnecting with it now.")
+        else:
+            flash(request, "Token saved. Discord asked this server to wait before logging in again, so the bot will use "
+                           f"the new token at its next allowed try ({await run(discord_bot.connection_reason)}).")
+        return redirect("/dashboard#bot-token")
     await discord_bot.request_token_reconnect()
     return redirect("/dashboard#bot-token")
 

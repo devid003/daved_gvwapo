@@ -53,9 +53,9 @@ def _login_block() -> dict:
         return {}
 
 
-def _save_login_block(until: float, delay: int) -> None:
+def _save_login_block(until: float, delay: int, asked: bool = False) -> None:
     try:
-        db.set_setting(LOGIN_BLOCK_KEY, json.dumps({"until": until, "delay": delay}))
+        db.set_setting(LOGIN_BLOCK_KEY, json.dumps({"until": until, "delay": delay, "asked": asked}))
     except Exception:
         log.exception("Could not save the Discord login block time")
 
@@ -78,16 +78,29 @@ def connection_reason() -> str:
     return "Connecting to Discord…"
 
 
-async def request_token_reconnect() -> None:
-    """The dashboard saved or removed a token: drop the current connection and reconnect with it."""
+def discord_wait_active() -> float:
+    """Seconds left on a wait Discord itself asked for (Retry-After). 0 if none."""
+    block = _login_block()
+    left = float(block.get("until") or 0) - time.time()
+    return left if left > 0 and block.get("asked") else 0.0
+
+
+async def request_token_reconnect() -> bool:
+    """The dashboard saved a token or asked to retry: reconnect with the current token.
+    Returns False if Discord told us to wait; the token is then used at the next allowed try."""
     TOKEN_STATE["rejected"] = False
+    if discord_wait_active():
+        return False  # knocking early during a Discord-set wait only extends the block
     _RESTART["requested"] = True
-    _TOKEN_WAKE.set()
-    if not bot.is_closed():
+    if bot.is_ready() and not bot.is_closed():
         try:
-            await bot.close()
+            await bot.close()  # finish closing first, so it can't kill the new login's session
         except Exception:
             log.exception("Closing the Discord client for a token change failed")
+    _TOKEN_WAKE.set()
+    return True
+
+
 OWNER_IDS = {
     int(x) for x in os.getenv("OWNER_IDS", "").split(",")
     if x.strip().isdigit()
@@ -869,6 +882,9 @@ async def _prepare_retry() -> None:
         await bot.http.close()
     except Exception:
         log.debug("Closing stale Discord HTTP session raised", exc_info=True)
+    # Closing the session also closed its aiohttp connector, but HTTPClient keeps reusing it, so the
+    # next login would build a session on a dead pool and fail with "Session is closed". Drop it.
+    bot.http.connector = discord.utils.MISSING
     try:
         bot.clear()
     except Exception:
@@ -949,7 +965,7 @@ async def start_with_backoff(token: str = ""):
                 log.info("Token changed during login; retrying with the latest dashboard token.")
                 continue
             log.error("Discord rejected the configured token. Save a freshly reset token on the dashboard to retry.")
-            await _sleep_or_token_change(3600)
+            force_attempt = await _sleep_or_token_change(3600)
             _RESTART["requested"] = False
             delay = 30
             continue
@@ -965,7 +981,7 @@ async def start_with_backoff(token: str = ""):
                     asked = 0
                 # Wait what Discord asks for; otherwise double the last wait (60s up to 2h).
                 retry_delay = min(7200, max(60, asked, previous * 2 if previous else delay))
-                await asyncio.to_thread(_save_login_block, time.time() + retry_delay, retry_delay)
+                await asyncio.to_thread(_save_login_block, time.time() + retry_delay, retry_delay, bool(asked))
                 log.warning("Discord is blocking this server's IP (429). Next login attempt in %ss "
                             "(saved, so redeploys wait too).", retry_delay)
             else:
@@ -978,6 +994,7 @@ async def start_with_backoff(token: str = ""):
         if _RESTART["requested"]:
             _RESTART["requested"] = False
             _TOKEN_WAKE.clear()
+            force_attempt = True  # a token change always reconnects right away
             delay = 30
             log.info("Reconnecting to Discord with the newly saved token.")
             continue
@@ -985,6 +1002,7 @@ async def start_with_backoff(token: str = ""):
             delay = 30  # we were connected for a while, so start the backoff over
         if await _sleep_or_token_change(delay):
             _RESTART["requested"] = False
+            force_attempt = True  # a token save / retry press means "try once now"
             delay = 30
             continue
         delay = min(delay * 2, 1800)
