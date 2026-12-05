@@ -161,8 +161,14 @@ async def _get_campaigns():
 
 
 def _discord_embed(c, detected):
-    detected_local = datetime.fromtimestamp(detected).astimezone().strftime("%B %d, %Y")
-    clock_local = datetime.fromtimestamp(detected).astimezone().strftime("Today at %-I:%M %p")
+    from zoneinfo import ZoneInfo
+    try:
+        display_tz = ZoneInfo(os.getenv("DISPLAY_TZ", "Asia/Manila"))
+    except Exception:
+        display_tz = datetime.now().astimezone().tzinfo
+    local_dt = datetime.fromtimestamp(detected, tz=display_tz)
+    detected_local = local_dt.strftime("%B %d, %Y")
+    clock_local = local_dt.strftime("Today at %-I:%M %p")
     desc = (
         f"🎯 **Campaign:** {c['title']}\n\n"
         f"🏢 **Brand:** {c['brand']}\n\n"
@@ -173,7 +179,7 @@ def _discord_embed(c, detected):
         f"📍 **Located by:** David_5522\n\n"
         f"🕒 **Detected:** {detected_local}"
     )
-    embed = discord.Embed(description=desc[:4096], color=0x5865F2, timestamp=datetime.fromtimestamp(detected).astimezone())
+    embed = discord.Embed(description=desc[:4096], color=0x5865F2, timestamp=local_dt)
     embed.set_footer(text=f"📡 Syndicate Campaign Monitor • Automatic campaign detection enabled. • {clock_local}")
     view = discord.ui.View(timeout=None)
     view.add_item(discord.ui.Button(label="VIEW CAMPAIGN", style=discord.ButtonStyle.link, url=c["link"]))
