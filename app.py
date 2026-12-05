@@ -494,15 +494,12 @@ async def vyro_relay_save(request):
     form, resp = await guarded_post(request)
     if resp:
         return resp
-    src = str(form.get("source", "")).strip()
-    dest = str(form.get("dest", "")).strip()
-    for value in (src, dest):
-        if value and not (value.isdigit() and 15 <= len(value) <= 20):
-            flash(request, "Channel IDs are long numbers. Right-click the channel in Discord and choose Copy Channel ID.")
-            return redirect("/whop-campaigns#vyro-relay")
-    await run(db.set_setting, vyro_relay.SOURCE_KEY, src)
-    await run(db.set_setting, vyro_relay.DEST_KEY, dest)
-    flash(request, "Vyro relay channels saved." + ("" if src and dest else " Set both channels to start relaying."))
+    channel = str(form.get("channel_id", "")).strip()
+    if not (channel.isdigit() and 15 <= len(channel) <= 20):
+        flash(request, "Enter a valid Discord channel ID for Vyro campaign alerts.")
+        return redirect("/whop-campaigns#vyro-relay")
+    await run(db.set_setting, vyro_relay.DEST_KEY, channel)
+    flash(request, "Vyro campaign alert channel saved.")
     return redirect("/whop-campaigns#vyro-relay")
 
 
