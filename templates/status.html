@@ -190,7 +190,7 @@
       .then(function(r){ if(r.status===401){ return null; } return r.json(); })
       .then(function(d){ if(d) applyState(d); })
       .catch(function(){})
-      .then(function(){ setTimeout(poll, 10000); });
+      .then(function(){ setTimeout(poll, 3000); });
   }
 
   renderChart([]);

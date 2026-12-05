@@ -154,9 +154,9 @@ _REMOTE_CACHE = {"at": 0.0, "data": None}
 def _remote_bot():
     """The bot's heartbeat from the shared database, when the bot runs in ANOTHER process
     (e.g. the bot on Render or the bot worker while this website runs elsewhere).
-    Returns the heartbeat dict if it is fresh (< 90 s), else None. Cached for 10 s."""
+    Returns the heartbeat dict if it is fresh (< 15 s), else None. Cached for 2 s."""
     now = time.time()
-    if now - _REMOTE_CACHE["at"] > 10:
+    if now - _REMOTE_CACHE["at"] > 2:
         try:
             raw = db.get_setting(discord_bot.HEARTBEAT_KEY, "") or ""
             hb = json.loads(raw) if raw else None
@@ -164,7 +164,7 @@ def _remote_bot():
             hb = None
         _REMOTE_CACHE.update(at=now, data=hb if isinstance(hb, dict) else None)
     hb = _REMOTE_CACHE["data"]
-    return hb if hb and now - float(hb.get("t") or 0) < 90 else None
+    return hb if hb and now - float(hb.get("t") or 0) < 15 else None
 
 
 def _bot_online() -> bool:
@@ -3185,6 +3185,7 @@ async def overview_live(request):
     snap = _bot_snapshot()
     return JSONResponse({
         "online": snap["online"],
+        "reason": "" if snap["online"] else await run(discord_bot.connection_reason),
         "guilds": snap["guilds"],
         "ping": snap["ping"],
         "servers": len(data["servers"]),

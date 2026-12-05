@@ -147,6 +147,9 @@ async def _channel(bot, key):
             ch = await bot.fetch_channel(int(raw))
         except Exception:
             return None
+    if isinstance(ch, discord.CategoryChannel):  # a category ID was saved: use its first writable text channel
+        me = ch.guild.me
+        ch = next((t for t in ch.text_channels if t.permissions_for(me).send_messages), None)
     return ch if hasattr(ch, "send") else None
 
 
@@ -164,10 +167,18 @@ async def send(bot, c: dict, test: bool = False) -> bool:
         STATUS["last_error"] = "The announce channel isn't set, or the bot can't see it."
         return False
     embed, view = build_embed(c, time.time(), test=test)
-    if view is not None:
-        await dest.send(embed=embed, view=view)
-    else:
-        await dest.send(embed=embed)
+    try:
+        if view is not None:
+            await dest.send(embed=embed, view=view)
+        else:
+            await dest.send(embed=embed)
+    except discord.Forbidden:
+        STATUS["last_error"] = ("The bot isn't allowed to post in the alert channel. Give it View Channel, "
+                                "Send Messages and Embed Links there.")
+        return False
+    except discord.HTTPException as ex:
+        STATUS["last_error"] = f"Discord refused the post ({ex.status}). Try again in a minute."
+        return False
     return True
 
 

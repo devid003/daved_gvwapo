@@ -23,7 +23,7 @@
 
 <div class="strip">
   <div><div class="v row" style="gap:8px"><span class="dot {{ 'on' if bot.online }}" id="ov-dot"></span><span id="ov-online">{{ 'Online' if bot.online else 'Offline' }}</span></div>
-       <div class="k">{% if bot.online %}{{ bot.guilds }} server{{ '' if bot.guilds == 1 else 's' }}{% if bot.ping is not none %}, {{ bot.ping }} ms{% endif %}{% else %}{{ bot.reason or 'Waiting to connect' }}{% endif %}</div></div>
+       <div class="k" id="ov-sub">{% if bot.online %}{{ bot.guilds }} server{{ '' if bot.guilds == 1 else 's' }}{% if bot.ping is not none %}, {{ bot.ping }} ms{% endif %}{% else %}{{ bot.reason or 'Waiting to connect' }}{% endif %}</div></div>
   <div><div class="v" id="ov-servers">{{ servers|length }}</div><div class="k">Approved servers</div></div>
   <div><div class="v" id="ov-regs">{{ regs_total }}{% if regs_pending %} <span style="font-size:14px;color:var(--warn)">+{{ regs_pending }}</span>{% endif %}</div><div class="k">Registered users</div></div>
   <div><div class="v" id="ov-prompts">{{ prompts_total }}</div><div class="k">Prompts sent</div></div>
@@ -149,12 +149,13 @@
       .then(function(j){
         var dot=document.getElementById('ov-dot'); if(dot)dot.className='dot'+(j.online?' on':'');
         var on=document.getElementById('ov-online'); if(on)on.textContent=j.online?'Online':'Offline';
+        var sub=document.getElementById('ov-sub'); if(sub)sub.textContent=j.online?(j.guilds+' server'+(j.guilds==1?'':'s')+(j.ping!=null?', '+j.ping+' ms':'')):(j.reason||'Waiting to connect');
         var sv=document.getElementById('ov-servers'); if(sv)sv.textContent=j.servers;
         var rg=document.getElementById('ov-regs'); if(rg)rg.innerHTML=j.regs_total+(j.regs_pending?' <span style="font-size:14px;color:var(--warn)">+'+j.regs_pending+'</span>':'');
         var pr=document.getElementById('ov-prompts'); if(pr)pr.textContent=j.prompts_total;
       }).catch(function(){});
   }
-  setInterval(function(){if(!document.hidden)refresh();},15000);
+  setInterval(function(){if(!document.hidden)refresh();},3000);
   document.addEventListener('visibilitychange',function(){if(!document.hidden)refresh();});
 })();
 </script>

@@ -275,7 +275,7 @@ async def _watch_interaction(interaction: discord.Interaction) -> None:
 HEARTBEAT_KEY = "bot_heartbeat"  # lets a website running in another process show this bot's status
 
 
-@tasks.loop(seconds=20, reconnect=True)
+@tasks.loop(seconds=3, reconnect=True)
 async def _heartbeat():
     if not bot.is_ready():
         return
