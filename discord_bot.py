@@ -256,19 +256,9 @@ class ImageBot(discord.Client):
             partnership.register_persistent_view()
         except Exception:
             log.exception("Could not register persistent partnership panel view")
-        try:
-            import invite_tracker
-            await invite_tracker.on_ready()
-        except Exception:
-            log.exception("Could not initialize invite leaderboard tracking")
 
     async def on_guild_join(self, guild: discord.Guild):
         await do_reconcile()
-        try:
-            import invite_tracker
-            await invite_tracker.on_guild_join(guild)
-        except Exception:
-            log.exception("Could not initialize invite tracking for new server")
 
     async def on_message(self, message: discord.Message):
         """Audit public HTTP(S) links posted in guild messages to a configured mod log channel."""
@@ -332,11 +322,6 @@ class ImageBot(discord.Client):
                 member.display_name, str(member.display_avatar.url), "JOIN", member.created_at, member.joined_at)
         except Exception:
             log.exception("Could not persist member JOIN trace")
-        try:
-            import invite_tracker
-            await invite_tracker.on_member_join(member)
-        except Exception:
-            log.exception("Could not record invite attribution for member join")
 
     async def on_member_remove(self, member: discord.Member):
         try:
@@ -345,19 +330,6 @@ class ImageBot(discord.Client):
         except Exception:
             log.exception("Could not persist member LEAVE trace")
 
-    async def on_invite_create(self, invite: discord.Invite):
-        try:
-            import invite_tracker
-            await invite_tracker.on_invite_create(invite)
-        except Exception:
-            log.exception("Could not refresh invite snapshot after invite creation")
-
-    async def on_invite_delete(self, invite: discord.Invite):
-        try:
-            import invite_tracker
-            await invite_tracker.on_invite_delete(invite)
-        except Exception:
-            log.exception("Could not refresh invite snapshot after invite deletion")
 
 
 bot = ImageBot()

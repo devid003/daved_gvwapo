@@ -56,7 +56,6 @@ import daily_word  # noqa: E402  (motivation + Bible verse at 6 AM, 3 PM, 10 PM)
 import autoedit  # noqa: E402  (Auto edit: whole videos from a niche, for members the owner picks)
 import aivideo  # noqa: E402 (free AI text-to-video via Hugging Face free credits)
 import voice_over  # noqa: E402  (free keyless voice-over studio)
-import invite_tracker  # noqa: E402  (invite attribution + scheduled Top Inviters)
 
 # Accept either POLLINATIONS_KEY or POLLINATIONS_TOKEN (render.yaml set TOKEN; the code reads KEY).
 if not os.getenv("POLLINATIONS_KEY", "").strip() and os.getenv("POLLINATIONS_TOKEN", "").strip():
@@ -95,7 +94,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
             "/", "/dashboard", "/bot-token/save", "/login", "/logout", "/bot-config", "/bot-config/save","/usage", "/usage.csv", "/servers/add", "/servers/remove",
                      "/tickets", "/tickets/save", "/tickets/ai/save", "/members/set",
                      "/codes", "/codes/new", "/codes/delete", "/codes/panel", "/codes/panel/remove",
-                     "/codes/log/save", "/codes/whop-access/save", "/redeem-logcat", "/invites", "/invites/save",
+                     "/codes/log/save", "/codes/whop-access/save", "/redeem-logcat",
                      "/verify", "/verify/save", "/verify/panel", "/verify/panel/remove", "/verify/generate",
                      "/verify/approve", "/verify/reject",
                      "/feedback", "/feedback/save", "/feedback/panel", "/feedback/panel/remove", "/feedback/delete", "/feedback/test",
@@ -1403,83 +1402,6 @@ async def antinuke_save(request):
 
 
 # ---------- invite leaderboard ----------
-async def invites_page(request):
-    if not authed(request):
-        return redirect("/login")
-    data = await run(db.overview)
-    servers = data["servers"]
-    gid = parse_id(request.query_params.get("guild_id")) or (servers[0].guild_id if servers else 0)
-    guild = discord_bot.bot.get_guild(gid) if gid and discord_bot.bot.is_ready() else None
-    rows = await run(db.top_inviters, gid, 10) if gid else []
-    ctx = {
-        "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
-        "servers": servers, "guild_id": gid,
-        "guild_name": (guild.name if guild else next((sv.name for sv in servers if sv.guild_id == gid), "Selected server")),
-        "channel_id": await run(db.get_setting, f"top_invites_channel:{gid}", "") if gid else "",
-        "interval_minutes": await run(db.get_setting, f"top_invites_interval:{gid}", "60") if gid else "60",
-        "enabled": await run(db.get_setting, f"top_invites_on:{gid}", "0") == "1" if gid else False,
-        "rows": rows, "online": _bot_online(), "nav_path": "/invites", "tz": TZ_LABEL,
-        "diagnostic": invite_tracker.diagnostic(guild) if guild else None,
-        "diagnostic_last_sync": (dt.datetime.fromtimestamp(invite_tracker.diagnostic(guild)["last_sync"], TZ).strftime("%Y-%m-%d %H:%M:%S %Z") if guild and invite_tracker.diagnostic(guild).get("last_sync") else "Never"),
-    }
-    return templates.TemplateResponse(request=request, name="invites.html", context=ctx)
-
-
-async def invites_save(request):
-    form, resp = await guarded_post(request)
-    if resp:
-        return resp
-    gid, guild = await _approved_guild(form)
-    if gid is None:
-        flash(request, "That server is not approved.")
-        return redirect("/invites")
-    channel_raw = str(form.get("channel_id", "")).strip()
-    interval_raw = str(form.get("interval_minutes", "")).strip()
-    if not channel_raw.isdigit() or not (15 <= len(channel_raw) <= 20):
-        flash(request, "Enter a valid Discord notification Channel ID.")
-        return redirect(f"/invites?guild_id={gid}")
-    try:
-        interval = int(interval_raw)
-    except (TypeError, ValueError):
-        interval = 0
-    if interval < 1 or interval > 525600:
-        flash(request, "Update interval must be between 1 minute and 365 days.")
-        return redirect(f"/invites?guild_id={gid}")
-    if guild is None:
-        flash(request, "The bot must be online and inside the selected server to validate the channel.")
-        return redirect(f"/invites?guild_id={gid}")
-    channel = guild.get_channel(int(channel_raw))
-    if channel is None:
-        try:
-            channel = await guild.fetch_channel(int(channel_raw))
-        except Exception:
-            channel = None
-    if channel is None or not hasattr(channel, "send") or getattr(getattr(channel, "guild", None), "id", None) != gid:
-        flash(request, "That channel was not found in the selected server or is not a text channel.")
-        return redirect(f"/invites?guild_id={gid}")
-    enabled = "1" if form.get("enabled") else "0"
-    await run(db.set_setting, f"top_invites_channel:{gid}", channel_raw)
-    await run(db.set_setting, f"top_invites_interval:{gid}", str(interval))
-    await run(db.set_setting, f"top_invites_on:{gid}", enabled)
-    await run(db.set_setting, f"top_invites_last_sent:{gid}", "0")
-    flash(request, "Top Inviters settings saved." if enabled == "1" else "Top Inviters notifications are disabled; settings saved.")
-    return redirect(f"/invites?guild_id={gid}")
-
-
-async def invites_sync(request):
-    form, resp = await guarded_post(request)
-    if resp:
-        return resp
-    gid, guild = await _approved_guild(form)
-    if gid is None or guild is None:
-        flash(request, "Selected server is not approved or bot is not online in it.")
-        return redirect("/invites")
-    ok, message = await invite_tracker.manual_sync(guild)
-    flash(request, message)
-    return redirect(f"/invites?guild_id={gid}")
-
-
-# ---------- link control ----------
 async def links_page(request):
     if not authed(request):
         return redirect("/login")
@@ -6179,7 +6101,8 @@ async def _whop_campaign_monitor():
                     except Exception:
                         log.exception("Could not resolve Redeemed IDs report channel %s", redeemed_dest_id)
                 if redeemed_report_channel is not None and hasattr(redeemed_report_channel, "send"):
-                    await redeemed_report_channel.send(embed=active_id_embed)
+                    active_id_embed.set_footer(text="This notice deletes itself in 5 minutes")
+                    await redeemed_report_channel.send(embed=active_id_embed, delete_after=300)
                     log.info("Active redeemed IDs report refreshed in configured channel=%s count=%d", redeemed_dest_id, len(roster))
                 else:
                     log.warning("Redeemed IDs report channel missing/unresolved; configure Redeemed IDs report channel ID in dashboard.")
@@ -6548,9 +6471,6 @@ app = Starlette(
         Route("/uploads", uploads),
         Route("/antinuke", antinuke_page),
         Route("/antinuke/save", antinuke_save, methods=["POST"]),
-        Route("/invites", invites_page),
-        Route("/invites/save", invites_save, methods=["POST"]),
-        Route("/invites/sync", invites_sync, methods=["POST"]),
         Route("/links", links_page),
         Route("/links/save", links_save, methods=["POST"]),
         Route("/links/invites", links_invites, methods=["POST"]),
