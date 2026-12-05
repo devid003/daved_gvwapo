@@ -520,13 +520,13 @@ async def vyro_campaign_publish(request):
     if not campaign or not rate:
         flash(request, "Campaign title and pay rate are required.")
         return redirect("/whop-campaigns#vyro-relay")
-    if link and not re.fullmatch(r"https?://[^\\s]+", link, re.I):
+    if link and not re.fullmatch(r"https?://[^\s]+", link, re.I):
         flash(request, "Enter a valid http(s) campaign link, or leave it blank.")
         return redirect("/whop-campaigns#vyro-relay")
     if not discord_bot.bot.is_ready():
         flash(request, "Campaign saved was not sent: the Discord bot is offline. Try publishing again when Online.")
         return redirect("/whop-campaigns#vyro-relay")
-    item = {"id": link or ("manual:" + re.sub(r"\\W+", "-", campaign.lower()) + ":" + str(int(time.time()))),
+    item = {"id": link or ("manual:" + re.sub(r"\W+", "-", campaign.lower()) + ":" + str(int(time.time()))),
             "campaign": campaign, "creator": creator, "status": "Published from website",
             "platforms": platforms, "ends": ends, "rate": rate, "budget": budget,
             "paid": "", "remaining": "", "link": link, "relayed_at": time.time(), "source": "website"}
