@@ -27,7 +27,8 @@ try:
     import imageio_ffmpeg
     FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 except Exception:                                # noqa: BLE001
-    FFMPEG = None
+    import shutil
+    FFMPEG = shutil.which("ffmpeg")              # e.g. Wasmer provides ffmpeg but not imageio-ffmpeg
 
 _BEFORE = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5"
 _OPTS = "-vn"

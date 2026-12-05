@@ -11,7 +11,6 @@ import time
 import uuid
 from pathlib import Path
 
-import imageio_ffmpeg
 from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 
@@ -20,7 +19,19 @@ MAX_STORAGE = 1024 * 1024 * 1024
 MAX_UPLOAD = 1024 * 1024 * 1024
 MAX_SOURCE_SECONDS = 600
 ALLOWED = {".mp4", ".mov", ".m4v", ".mkv", ".webm"}
-FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+
+
+def _find_ffmpeg() -> str:
+    """The bundled ffmpeg (imageio-ffmpeg) when installed, otherwise the host's own ffmpeg.
+    Hosts like Wasmer can't install imageio-ffmpeg but provide ffmpeg themselves."""
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return shutil.which("ffmpeg") or "ffmpeg"
+
+
+FFMPEG = _find_ffmpeg()
 
 
 def _user_dir(username: str) -> Path:

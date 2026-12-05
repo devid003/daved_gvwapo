@@ -16,7 +16,7 @@ dependencies = [
   "itsdangerous>=2.1",
   "python-multipart>=0.0.9",
   "sqlalchemy>=2.0",
-  "psycopg2-binary>=2.9",
+  "psycopg[binary]>=3.1",
   "tzdata",
   "pillow>=10.1",
   "PyNaCl>=1.5",

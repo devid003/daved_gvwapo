@@ -21,7 +21,12 @@ _url = os.getenv("DATABASE_URL", "sqlite:///data.db")
 if _url.startswith("postgres://"):
     _url = "postgresql://" + _url[len("postgres://"):]
 if _url.startswith("postgresql://"):
-    _url = "postgresql+psycopg2://" + _url[len("postgresql://"):]
+    try:
+        import psycopg2  # noqa: F401  (installed on Render via psycopg2-binary)
+        _driver = "psycopg2"
+    except ImportError:
+        _driver = "psycopg"  # psycopg 3: the PostgreSQL driver Wasmer can install
+    _url = f"postgresql+{_driver}://" + _url[len("postgresql://"):]
     
 IS_SQLITE = _url.startswith("sqlite")
 

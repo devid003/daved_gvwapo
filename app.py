@@ -4255,41 +4255,6 @@ async def watch_page_1dev(request):
     return resp
 
 
-async def autoclip_create_1dev(request):
-    ok, new = await _watch_device_ok(request)
-    if not ok:
-        return JSONResponse({"ok": False, "message": "Please sign in on your approved device."}, status_code=401)
-    resp = await autoclip.create_clips(request)
-    _set_dev_cookie(resp, new)
-    return resp
-
-
-async def autoclip_file_1dev(request):
-    ok, new = await _watch_device_ok(request)
-    if not ok:
-        return JSONResponse({"ok": False}, status_code=401)
-    resp = await autoclip.get_clip(request)
-    _set_dev_cookie(resp, new)
-    return resp
-
-async def autoclip_status_1dev(request):
-    ok, new = await _watch_device_ok(request)
-    if not ok:
-        return JSONResponse({"ok": False, "message": "Please sign in on your approved device."}, status_code=401)
-    resp = await autoclip.job_status(request)
-    _set_dev_cookie(resp, new)
-    return resp
-
-
-async def autoclip_delete_1dev(request):
-    ok, new = await _watch_device_ok(request)
-    if not ok:
-        return JSONResponse({"ok": False}, status_code=401)
-    resp = await autoclip.delete_clip(request)
-    _set_dev_cookie(resp, new)
-    return resp
-
-
 async def aivideo_create_1dev(request):
     ok, new = await _watch_device_ok(request)
     if not ok:
