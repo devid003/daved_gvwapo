@@ -52,7 +52,6 @@ import devreset  # noqa: E402,F401  (device-reset: request panel -> dashboard ->
 import prompts as promptlib  # noqa: E402
 import daily_word  # noqa: E402  (motivation + Bible verse at 6 AM, 3 PM, 10 PM)
 import autoedit  # noqa: E402  (Auto edit: whole videos from a niche, for members the owner picks)
-import autoclip  # noqa: E402 (free watermark-free source video clipping)
 import aivideo  # noqa: E402 (free AI text-to-video via Hugging Face free credits)
 import voice_over  # noqa: E402  (free keyless voice-over studio)
 import invite_tracker  # noqa: E402  (invite attribution + scheduled Top Inviters)
@@ -6666,7 +6665,6 @@ app = Starlette(
         Route("/watch/voiceover/voices", watch_voiceover_voices_1dev),
         Route("/watch/prompts", member_prompt_library),
         Route("/watch/prompts/generate", member_prompt_generate, methods=["POST"]),
-    Route("/autoclip", autoclip_shortlink),
         Route("/watch/go/{token}", magic_login_page),
         Route("/watch/go/{token}", magic_login_submit, methods=["POST"]),
         Route("/watch/feedback", watch_feedback, methods=["GET", "POST"]),
@@ -6676,10 +6674,6 @@ app = Starlette(
         Route("/watch/chat", watch_chat, methods=["POST"]),
         Route("/watch/imagine/key", watch_imagine_key, methods=["POST"]),
         *autoedit.routes(),
-        Route("/watch/autoclip/create", autoclip_create_1dev, methods=["POST"]),
-        Route("/watch/autoclip/file/{filename}", autoclip_file_1dev),
-        Route("/watch/autoclip/status/{job_id}", autoclip_status_1dev),
-        Route("/watch/autoclip/delete/{filename}", autoclip_delete_1dev, methods=["POST"]),
         Route("/watch/aivideo/create", aivideo_create_1dev, methods=["POST"]),
         Route("/watch/aivideo/file/{filename}", aivideo_file_1dev),
         Route("/watch/aivideo/status/{job_id}", aivideo_status_1dev),
