@@ -2712,11 +2712,18 @@ async def website_accounts_page(request):
             created = created.astimezone(TZ).strftime("%Y-%m-%d %H:%M:%S %Z")
         else:
             created = "—"
+        reset_at = await run(db.device_last_reset_at, u.username)
+        if reset_at:
+            if reset_at.tzinfo is None:
+                reset_at = reset_at.replace(tzinfo=dt.timezone.utc)
+            reset_at = reset_at.astimezone(TZ).strftime("%Y-%m-%d %H:%M:%S %Z")
+        else:
+            reset_at = "Never / no recorded reset"
         discord = html_escape(str(u.discord_name or "Not linked"))
         discord_id = str(u.discord_user_id or "")
-        rows.append(f"<tr><td>{html_escape(str(u.username))}</td><td>{discord}<br><small>{html_escape(discord_id)}</small></td><td>{html_escape(created)}</td><td>Stored as secure hash — not viewable</td><td>{'Active' if u.active else 'Disabled'}</td></tr>")
-    table = "".join(rows) or '<tr><td colspan="5">No website accounts registered yet.</td></tr>'
-    html = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Website Accounts</title><style>body{{font:15px system-ui;background:#10141b;color:#e6e9ef;margin:30px auto;padding:20px;max-width:1200px}}a{{color:#9bb0ff}}table{{width:100%;border-collapse:collapse;background:#171c25}}th,td{{padding:12px;border:1px solid #303746;text-align:left;overflow-wrap:anywhere}}th{{background:#232a36}}small{{opacity:.7}}.note{{padding:14px;background:#232a36;border-radius:8px;margin:16px 0}}</style></head><body><h1>Website Accounts</h1><p>Registered website users, linked Discord identities, and account creation timestamps.</p><div class="note"><b>Password visibility:</b> Existing passwords cannot be displayed. The website stores password hashes, not recoverable plaintext passwords. Use a password-reset flow to issue a new credential rather than exposing passwords.</div><p><b>Total accounts:</b> {len(users)}</p><table><thead><tr><th>Website username</th><th>Discord identity</th><th>Registered at ({html_escape(TZ_LABEL)})</th><th>Password</th><th>Status</th></tr></thead><tbody>{table}</tbody></table><p><a href="/">Back to dashboard</a></p></body></html>"""
+        rows.append(f"<tr><td>{html_escape(str(u.username))}</td><td>{discord}<br><small>{html_escape(discord_id)}</small></td><td>{html_escape(created)}</td><td>{html_escape(reset_at)}</td><td>Stored as secure hash — not viewable</td><td>{'Active' if u.active else 'Disabled'}</td></tr>")
+    table = "".join(rows) or '<tr><td colspan="6">No website accounts registered yet.</td></tr>'
+    html = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Website Accounts</title><style>body{{font:15px system-ui;background:#10141b;color:#e6e9ef;margin:30px auto;padding:20px;max-width:1200px}}a{{color:#9bb0ff}}table{{width:100%;border-collapse:collapse;background:#171c25}}th,td{{padding:12px;border:1px solid #303746;text-align:left;overflow-wrap:anywhere}}th{{background:#232a36}}small{{opacity:.7}}.note{{padding:14px;background:#232a36;border-radius:8px;margin:16px 0}}</style></head><body><h1>Website Accounts</h1><p>Registered website users, linked Discord identities, creation timestamps, and last reset times.</p><div class="note"><b>Password visibility:</b> Existing passwords cannot be displayed. The website stores password hashes, not recoverable plaintext passwords. Use a password-reset flow to issue a new credential rather than exposing passwords.</div><p><b>Total accounts:</b> {len(users)}</p><table><thead><tr><th>Website username</th><th>Discord identity</th><th>Registered at ({html_escape(TZ_LABEL)})</th><th>Last device reset</th><th>Password</th><th>Status</th></tr></thead><tbody>{table}</tbody></table><p><a href="/">Back to dashboard</a></p></body></html>"""
     return HTMLResponse(html)
 
 
