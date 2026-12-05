@@ -225,6 +225,7 @@
       <td class="nowrap">{{ (m.created_at|local)[:16] }}</td>
       <td class="actions">
         {% if d and d.linked %}<form method="post" action="/videos/member-device-reset" class="inline" onsubmit="return confirm('Reset the device for {{ m.username }}? The next device they log in on becomes their device.')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="username" value="{{ m.username }}"><button class="btn sm">Reset device</button></form>{% endif %}
+        <form method="post" action="/videos/member-set-password" class="inline" onsubmit="return confirm('Set a new password for {{ m.username }}? Their old password stops working. You will see the new one, and it is sent to them by Discord DM.')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="username" value="{{ m.username }}"><button class="btn sm">New password</button></form>
         <form method="post" action="/videos/member-delete" class="inline" onsubmit="return confirm('Remove this account?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ m.id }}"><button class="btn sm bad">Remove</button></form>
       </td>
     </tr>

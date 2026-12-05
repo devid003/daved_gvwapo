@@ -1065,6 +1065,16 @@ def create_web_user(username: str, password_hash: str, discord_user_id: int, dis
         return True
 
 
+def set_web_password(username: str, password_hash: str) -> bool:
+    """Replace a member's password hash (admin password reset). Returns False if the account doesn't exist."""
+    with Session.begin() as s:
+        u = s.scalars(select(WebUser).where(WebUser.username == username)).first()
+        if u is None:
+            return False
+        u.password_hash = password_hash
+        return True
+
+
 def get_web_user(username: str):
     with Session() as s:
         u = s.scalars(select(WebUser).where(WebUser.username == username)).first()

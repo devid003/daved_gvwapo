@@ -118,7 +118,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
                      "/videos/toggle", "/videos/delete", "/videos/watermark",
                      "/videos/strict", "/videos/resource/add", "/videos/resource/edit",
                      "/videos/resource/toggle", "/videos/resource/delete",
-                     "/videos/member-device-reset", "/videos/member-device-reset-all",
+                     "/videos/member-device-reset", "/videos/member-device-reset-all", "/videos/member-set-password",
                      "/videos/one-device", "/videos/member-delete", "/videos/imagine",
                      "/videos/chat"
         }
@@ -4248,6 +4248,30 @@ async def _notify_member_action(discord_user_id: int, title: str, message: str) 
         return False
 
 
+async def member_set_password(request):
+    """Admin sets a fresh password for a member who forgot theirs. Shown to the admin once and DM'd to the member."""
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    name = str(form.get("username", "")).strip()[:40]
+    member = await run(db.get_web_user, name) if name else None
+    if member is None:
+        flash(request, "That account wasn't found.")
+        return redirect("/videos")
+    alphabet = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"
+    new_password = "".join(secrets.choice(alphabet) for _ in range(10))
+    await run(db.set_web_password, name, _hash_pw(new_password))
+    dm_ok = await _notify_member_action(
+        int(member.discord_user_id or 0),
+        "New lesson password",
+        f"An admin set a new password for your lesson account.\n\nUsername: {name}\nNew password: {new_password}\n\n"
+        "Use it the next time you log in."
+    )
+    sent = "It was also sent to them by Discord DM." if dm_ok else "The Discord DM couldn't be sent, so give it to them yourself."
+    flash(request, f"New password for {name}: {new_password}  ({sent})")
+    return redirect("/videos")
+
+
 async def member_device_reset(request):
     form, resp = await guarded_post(request)
     if resp:
@@ -5115,18 +5139,14 @@ async def device_reset_now(request):
     if not username:
         flash(request, "No website account is linked to that Discord ID. Use 'Link website account to Discord' below.")
         return redirect(back)
-    remaining = await run(db.device_reset_cooldown_seconds, username, 17)
-    if remaining:
-        total_minutes = (remaining + 59) // 60
-        hours, minutes = divmod(total_minutes, 60)
-        flash(request, f"Reset blocked. {hours}h {minutes}m remaining in the 17-hour cooldown.")
-        return redirect(back)
+    # Admin resets from the dashboard are unlimited: no 17-hour cooldown here.
+    # (Members who redeem a reset code themselves in Discord still wait 17 hours.)
     reason = req.reason if req and req.reason else "Admin-initiated reset without a member request"
     await run(db.device_reset, username)
     await run(db.mark_device_requests_done, uid)
     await run(db.add_device_log, "web", "", "", "device_reset",
               f"STATUS: DONE | CODE: NOT REQUIRED (admin reset) | Admin reset device lock for {username} "
-              f"(Discord ID {uid}) | NEXT RESET: 17 HOURS | MEMBER REASON: {reason}",
+              f"(Discord ID {uid}) | ADMIN RESET: NO COOLDOWN | MEMBER REASON: {reason}",
               "device-resets", request.headers.get("user-agent", ""), _client_ip(request))
     note = ""
     b = discord_bot.bot
@@ -5134,7 +5154,7 @@ async def device_reset_now(request):
         try:
             u = b.get_user(uid) or await b.fetch_user(uid)
             e = discord.Embed(title="Device reset", color=0x2E7D32,
-                              description="Your device lock was reset by the admin. You can now log in on a new device. The next reset is available after 17 hours.")
+                              description="Your device lock was reset by the admin. You can now log in on a new device.")
             e.set_author(name="$yndicate Device Reset")
             await u.send(embed=e)
         except (discord.Forbidden, discord.HTTPException, discord.NotFound):
@@ -5170,7 +5190,8 @@ async def device_reset_send_code(request):
         if remaining:
             total_minutes = (remaining + 59) // 60
             hours, minutes = divmod(total_minutes, 60)
-            flash(request, f"Cannot issue a reset code yet. {hours}h {minutes}m remaining in the 17-hour cooldown.")
+            flash(request, f"A code can't be redeemed yet ({hours}h {minutes}m left in the member's 17-hour wait). "
+                           "Use Reset now instead: admin resets have no cooldown.")
             return redirect(back)
     b = discord_bot.bot
     if not b.is_ready():
@@ -6429,6 +6450,7 @@ app = Starlette(
         Route("/videos/resource/toggle", resource_toggle, methods=["POST"]),
         Route("/videos/resource/delete", resource_delete, methods=["POST"]),
         Route("/videos/member-device-reset", member_device_reset, methods=["POST"]),
+        Route("/videos/member-set-password", member_set_password, methods=["POST"]),
         Route("/videos/member-device-reset-all", member_device_reset_all, methods=["POST"]),
         Route("/videos/one-device", one_device_toggle, methods=["POST"]),
         Route("/videos/member-delete", member_delete, methods=["POST"]),
