@@ -32,6 +32,7 @@ log = logging.getLogger("panel")
 
 import db  # noqa: E402
 import clipping_monitor  # noqa: E402 (public CLIPPING.NET campaign watcher)
+import vyro_relay  # noqa: E402 (re-posts followed Vyro campaign announcements)
 import discord_bot  # noqa: E402
 import upload_reports  # noqa: E402  (adds upload-time reports + commands to the bot)
 import security  # noqa: E402  (join gate: new members need approval)
@@ -100,7 +101,7 @@ class MaintenanceGate(BaseHTTPMiddleware):
                      "/device-resets", "/device-resets/save", "/device-resets/panel", "/device-resets/panel/remove",
                      "/device-resets/link-account",
                      "/device-resets/reset", "/device-resets/send-code", "/device-resets/delete",
-                     "/image/toggle", "/maintenance/toggle", "/whop-alerts/save", "/clipping-campaigns", "/clipping-alerts/save", "/clipping-campaigns/import", "/redeem-kick/run", "/redeem-kick/cancel", "/uploads", "/antinuke",
+                     "/image/toggle", "/maintenance/toggle", "/whop-alerts/save", "/clipping-campaigns", "/clipping-alerts/save", "/clipping-campaigns/import", "/vyro-relay/save", "/vyro-relay/test", "/redeem-kick/run", "/redeem-kick/cancel", "/uploads", "/antinuke",
                      "/antinuke/save", "/links", "/links/save", "/links/invites",
                      "/unsent", "/unsent/save", "/unsent/channel", "/status",
                      "/status/save", "/status/channel", "/status.json", "/ip-locator",
@@ -448,6 +449,11 @@ async def whop_campaigns_page(request):
         log.exception("Could not build the no-ID kick list")
     return templates.TemplateResponse(request=request, name="whop.html", context={
         "kick_servers": kick_servers,
+        "vyro_source": await run(db.get_setting, vyro_relay.SOURCE_KEY, ""),
+        "vyro_dest": await run(db.get_setting, vyro_relay.DEST_KEY, ""),
+        "vyro_history": [dict(h, when=dt.datetime.fromtimestamp(float(h.get("relayed_at") or 0), tz=TZ).strftime("%b %d · %I:%M %p"))
+                         for h in vyro_relay._load(vyro_relay.HISTORY_KEY, [])[:10]],
+        "vyro_error": vyro_relay.STATUS.get("last_error", ""),
         "csrf": csrf_token(request), "flash": request.session.pop("flash", None),
         "whop_alert_channel": channel, "whop_campaign_report_channel_id": (await run(db.get_setting, "whop_campaign_report_channel_id", "")) or os.getenv("WHOP_CAMPAIGN_REPORT_CHANNEL_ID", "1503533198729154604"), "whop_redeemed_report_channel_id": (await run(db.get_setting, "whop_redeemed_report_channel_id", "")) or "", "share_link_log_channel": (await run(db.get_setting, "share_link_log_channel_id", "")) or os.getenv("SHARE_LINK_LOG_CHANNEL_ID", "1578263649154502736"), "whop_active_report_interval_hours": max(1, int((await run(db.get_setting, "whop_active_report_interval_seconds", "21600")) or "21600") // 3600),
         "redeem_auto_kick_enabled": (await run(db.get_setting, "redeem_auto_kick_enabled", "0")) == "1",
@@ -482,6 +488,35 @@ async def bot_token_save(request):
         flash(request, "Token saved. The bot is reconnecting with it now.")
     await discord_bot.request_token_reconnect()
     return redirect("/dashboard#bot-token")
+
+
+async def vyro_relay_save(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    src = str(form.get("source", "")).strip()
+    dest = str(form.get("dest", "")).strip()
+    for value in (src, dest):
+        if value and not (value.isdigit() and 15 <= len(value) <= 20):
+            flash(request, "Channel IDs are long numbers. Right-click the channel in Discord and choose Copy Channel ID.")
+            return redirect("/whop-campaigns#vyro-relay")
+    await run(db.set_setting, vyro_relay.SOURCE_KEY, src)
+    await run(db.set_setting, vyro_relay.DEST_KEY, dest)
+    flash(request, "Vyro relay channels saved." + ("" if src and dest else " Set both channels to start relaying."))
+    return redirect("/whop-campaigns#vyro-relay")
+
+
+async def vyro_relay_test(request):
+    form, resp = await guarded_post(request)
+    if resp:
+        return resp
+    if not discord_bot.bot.is_ready():
+        flash(request, "The bot is offline right now, so it can't post the test. Try again once it shows Online.")
+    elif await vyro_relay.send(discord_bot.bot, vyro_relay.parse(vyro_relay.SAMPLE), test=True):
+        flash(request, "Test post sent to your announce channel. Check it in Discord.")
+    else:
+        flash(request, vyro_relay.STATUS.get("last_error") or "Couldn't send the test post.")
+    return redirect("/whop-campaigns#vyro-relay")
 
 
 async def redeem_kick_run(request):
@@ -6524,6 +6559,8 @@ app = Starlette(
         Route("/image/toggle", image_toggle, methods=["POST"]),
         Route("/maintenance/toggle", maintenance_toggle, methods=["POST"]),
         Route("/whop-alerts/save", whop_alerts_save, methods=["POST"]),
+        Route("/vyro-relay/save", vyro_relay_save, methods=["POST"]),
+        Route("/vyro-relay/test", vyro_relay_test, methods=["POST"]),
         Route("/redeem-kick/run", redeem_kick_run, methods=["POST"]),
         Route("/redeem-kick/cancel", redeem_kick_cancel, methods=["POST"]),
         Route("/partnership", partnership_dashboard),

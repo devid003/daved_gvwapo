@@ -199,6 +199,13 @@ class ImageBot(discord.Client):
 
     async def on_message(self, message: discord.Message):
         """Audit public HTTP(S) links posted in guild messages to a configured mod log channel."""
+        if message.webhook_id and message.guild:
+            # Followed announcement channels (e.g. Vyro campaigns) arrive as webhook messages.
+            try:
+                import vyro_relay
+                await vyro_relay.handle(message, self)
+            except Exception:
+                log.exception("Vyro relay failed for message %s", message.id)
         if message.author.bot or message.webhook_id or not message.guild:
             return
         # Inspect message text plus URL-bearing embed metadata and attachments.
