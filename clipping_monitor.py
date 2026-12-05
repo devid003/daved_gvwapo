@@ -191,6 +191,11 @@ async def monitor(db, bot):
     if not isinstance(history, list):
         history = []
     known = {str(x.get("id")) for x in history if isinstance(x, dict) and x.get("id")}
+    saved_ids = await asyncio.to_thread(db.get_setting, "clipping_campaign_ids", "[]")
+    try:
+        known.update(str(x) for x in json.loads(saved_ids or "[]"))
+    except Exception:
+        pass
     interval = max(180, int(os.getenv("CLIPPING_POLL_SECONDS", "300")))
     while True:
         try:
@@ -213,6 +218,7 @@ async def monitor(db, bot):
             baseline = await asyncio.to_thread(db.get_setting, "clipping_monitor_initialized", "0")
             if baseline != "1":
                 known.update(c["id"] for c in campaigns)
+                await asyncio.to_thread(db.set_setting, "clipping_campaign_ids", json.dumps(sorted(known)))
                 await asyncio.to_thread(db.set_setting, "clipping_monitor_initialized", "1")
                 log.info("CLIPPING monitor initialized baseline with %d public campaign links", len(campaigns))
             elif channel is not None and hasattr(channel, "send"):
@@ -224,6 +230,7 @@ async def monitor(db, bot):
                     history.insert(0, c)
                     known.add(c["id"])
                     STATUS["sent_count"] = int(STATUS.get("sent_count", 0)) + 1
+                    await asyncio.to_thread(db.set_setting, "clipping_campaign_ids", json.dumps(sorted(known)))
                     await asyncio.to_thread(db.set_setting, "clipping_campaign_history", json.dumps(history[:300], ensure_ascii=False))
             elif fresh:
                 STATUS["last_error"] = "New campaigns found, but alert channel is unset/unavailable; not marking them delivered."
