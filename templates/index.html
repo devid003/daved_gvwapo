@@ -29,6 +29,10 @@
   <div><div class="v" id="ov-prompts">{{ prompts_total }}</div><div class="k">Prompts sent</div></div>
 </div>
 
+{% if bot.remote %}
+<div class="flash" role="status">The bot is online in a separate process (another host or the bot worker), so this website shows its status from the shared database. Buttons that act in Discord from this dashboard, like the no-ID kick, only work where the bot runs. To use them here, run the bot in the same app as this website.</div>
+{% endif %}
+
 <section class="panel" id="bot-token">
   <div class="panel-head"><div><h2>Discord bot token</h2><p>Paste the bot token here instead of in Render's environment. A token saved here is used first; Render's DISCORD_TOKEN is only the backup.</p></div><span class="badge {{ 'live' if bot.online else 'pending' }}">{{ 'Connected' if bot.online else 'Not connected' }}</span></div>
   <div class="panel-body">

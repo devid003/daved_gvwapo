@@ -150,21 +150,52 @@ class MaintenanceGate(BaseHTTPMiddleware):
         return await call_next(request)
 
 
+_REMOTE_CACHE = {"at": 0.0, "data": None}
+
+
+def _remote_bot():
+    """The bot's heartbeat from the shared database, when the bot runs in ANOTHER process
+    (e.g. the bot on Render or the bot worker while this website runs on Wasmer).
+    Returns the heartbeat dict if it is fresh (< 90 s), else None. Cached for 10 s."""
+    now = time.time()
+    if now - _REMOTE_CACHE["at"] > 10:
+        try:
+            raw = db.get_setting(discord_bot.HEARTBEAT_KEY, "") or ""
+            hb = json.loads(raw) if raw else None
+        except Exception:
+            hb = None
+        _REMOTE_CACHE.update(at=now, data=hb if isinstance(hb, dict) else None)
+    hb = _REMOTE_CACHE["data"]
+    return hb if hb and now - float(hb.get("t") or 0) < 90 else None
+
+
 def _bot_online() -> bool:
-    """True only when the gateway is actually connected - matches the Discord status embed,
-    so the dashboard and the bot never disagree."""
+    """True when the bot is connected, in this process or (via its heartbeat) in another one."""
     b = discord_bot.bot
-    return b.is_ready() and not b.is_closed()
+    return (b.is_ready() and not b.is_closed()) or _remote_bot() is not None
+
+
+def _bot_snapshot() -> dict:
+    """Name / server count / ping for the dashboard, wherever the bot is running."""
+    b = discord_bot.bot
+    if b.is_ready() and not b.is_closed():
+        return {"online": True, "name": str(b.user), "guilds": len(b.guilds),
+                "ping": round(b.latency * 1000) if b.latency == b.latency else None, "remote": False}
+    hb = _remote_bot()
+    if hb:
+        return {"online": True, "name": hb.get("name") or "bot", "guilds": int(hb.get("guilds") or 0),
+                "ping": hb.get("ping"), "remote": True}
+    return {"online": False, "name": str(b.user) if b.user else "Not connected", "guilds": 0,
+            "ping": None, "remote": False}
 
 
 def shell_context(request) -> dict:
     """Bot status shown in the sidebar of every page."""
-    b = discord_bot.bot
-    ready = _bot_online()
+    snap = _bot_snapshot()
     return {
-        "nav_bot_online": ready,
-        "nav_bot_name": str(b.user) if b.user else "Not connected",
-        "nav_bot_ping": round(b.latency * 1000) if ready and b.latency == b.latency else None,
+        "nav_bot_online": snap["online"],
+        "nav_bot_name": snap["name"],
+        "nav_bot_ping": snap["ping"],
         "nav_path": request.url.path,
     }
 
@@ -368,13 +399,14 @@ async def index(request):
         # or the member login if they aren't signed in. The admin panel stays at /login.
         return redirect("/watch" if member_authed(request) else "/members/login")
     data = await run(db.overview)
-    b = discord_bot.bot
-    ready = _bot_online()
+    snap = _bot_snapshot()
+    ready = snap["online"]
     bot_info = {
         "online": ready,
-        "name": str(b.user) if b.user else "not connected",
-        "guilds": len(b.guilds) if ready else 0,
-        "ping": round(b.latency * 1000) if ready and b.latency == b.latency else None,
+        "name": snap["name"],
+        "guilds": snap["guilds"],
+        "ping": snap["ping"],
+        "remote": snap["remote"],
         "reason": "" if ready else await run(discord_bot.connection_reason),
         "discord_wait": 0 if ready else await run(discord_bot.discord_wait_active),
     }
@@ -3135,12 +3167,11 @@ async def overview_live(request):
     if not authed(request):
         return JSONResponse({"error": "login"}, status_code=401)
     data = await run(db.overview)
-    b = discord_bot.bot
-    ready = _bot_online()
+    snap = _bot_snapshot()
     return JSONResponse({
-        "online": ready,
-        "guilds": len(b.guilds) if ready else 0,
-        "ping": round(b.latency * 1000) if ready and b.latency == b.latency else None,
+        "online": snap["online"],
+        "guilds": snap["guilds"],
+        "ping": snap["ping"],
         "servers": len(data["servers"]),
         "regs_total": data.get("regs_total", 0),
         "regs_pending": data.get("regs_pending", 0),        "prompts_total": await run(db.prompt_use_total),

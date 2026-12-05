@@ -215,6 +215,30 @@ GATE_STATE = {"intent_missing": False, "content_missing": False}
 # Other modules (e.g. upload_reports) add start-up functions here
 EXTRA_SETUP: list = []
 
+HEARTBEAT_KEY = "bot_heartbeat"  # lets a website running in another process show this bot's status
+
+
+@tasks.loop(seconds=20, reconnect=True)
+async def _heartbeat():
+    if not bot.is_ready():
+        return
+    ping = bot.latency
+    data = {"t": time.time(), "name": str(bot.user), "guilds": len(bot.guilds),
+            "ping": round(ping * 1000) if ping == ping else None,
+            "host": "render" if os.getenv("RENDER") else "other"}
+    try:
+        await asyncio.to_thread(db.set_setting, HEARTBEAT_KEY, json.dumps(data))
+    except Exception:
+        log.exception("Could not save the bot heartbeat")
+
+
+def _start_heartbeat():
+    if not _heartbeat.is_running():
+        _heartbeat.start()
+
+
+EXTRA_SETUP.append(_start_heartbeat)
+
 
 class ImageBot(discord.Client):
     def __init__(self):
